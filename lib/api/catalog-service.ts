@@ -48,6 +48,15 @@ export function isUuid(val?: string | null): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val.trim());
 }
 
+function extractFirstImageUrl(images?: any[]): string {
+  if (!Array.isArray(images) || images.length === 0) return "";
+  const primary = images.find((img: any) => img?.is_primary && img?.image_url);
+  if (primary?.image_url) return String(primary.image_url);
+  const first = images[0];
+  if (typeof first === "string") return first;
+  return first?.image_url ? String(first.image_url) : "";
+}
+
 // Normalizer for converting raw backend product to clean CatalogProduct
 export function normalizeProduct(item: any, inventoryMap?: Map<string, any>): CatalogProduct {
   const selectedVariant = item.selected_variant || null;
@@ -81,11 +90,20 @@ export function normalizeProduct(item: any, inventoryMap?: Map<string, any>): Ca
   const stock = isNaN(rawStock) ? 100 : rawStock > 0 ? rawStock : (rawAvailable ? 100 : 0);
   const isAvailable = rawAvailable !== false && (defVariant?.is_in_stock !== false && item.is_in_stock !== false);
 
+  const variantFallbackImg = Array.isArray(item.variants)
+    ? item.variants
+        .map((v: any) => v?.image_url || v?.image || extractFirstImageUrl(v?.images))
+        .find(Boolean) || ""
+    : "";
+
   const imageUrl =
-    (Array.isArray(item.images) && (item.images.find((img: any) => img.is_primary)?.image_url || item.images[0]?.image_url)) ||
+    extractFirstImageUrl(item.images) ||
     item.image_url ||
     defVariant?.image_url ||
-    "https://images.unsplash.com/photo-1542838132-92c53300491e?w=500&q=80";
+    defVariant?.image ||
+    extractFirstImageUrl(defVariant?.images) ||
+    variantFallbackImg ||
+    "";
 
   const normalizedVariants = item.variants?.map((v: any) => {
     const vInv = v.id && inventoryMap ? inventoryMap.get(v.id) : null;
@@ -121,13 +139,19 @@ export function normalizeProduct(item: any, inventoryMap?: Map<string, any>): Ca
 
     return {
       id: v.id,
+      product_id: v.product_id || vMatch?.product_id || item.id,
       sku: v.sku || vMatch?.sku,
+      barcode: v.barcode ?? vMatch?.barcode ?? null,
       slug: v.slug || vMatch?.slug,
       name: v.variant_name || v.name || v.unit || unit,
       variant_name: v.variant_name || v.unit || unit,
+      full_name: v.full_name || v.variant_name || vMatch?.variant_name,
       mrp: Number(v.mrp || mrp),
       selling_price: Number(v.selling_price || sellingPrice),
       price: Number(v.selling_price || sellingPrice),
+      weight_in_grams: v.weight_in_grams ?? vMatch?.weight_in_grams,
+      is_default: v.is_default ?? vMatch?.is_default,
+      status: v.status || vMatch?.status,
       unit: v.unit || v.variant_name || unit,
       stock: vStock > 0 ? vStock : (vAvail ? 100 : 0),
       stock_quantity: vStock > 0 ? vStock : (vAvail ? 100 : 0),
@@ -142,13 +166,20 @@ export function normalizeProduct(item: any, inventoryMap?: Map<string, any>): Ca
 
   const normalizedDefaultVariant = defVariant ? {
     id: defVariant.id,
+    product_id: defVariant.product_id || item.id,
     sku: defVariant.sku,
+    barcode: defVariant.barcode ?? null,
+    slug: defVariant.slug,
     name: defVariant.variant_name || defVariant.name || unit,
     variant_name: defVariant.variant_name || unit,
+    full_name: defVariant.full_name || defVariant.variant_name,
     unit: defVariant.unit || unit,
     price: sellingPrice,
     selling_price: sellingPrice,
     mrp: mrp,
+    weight_in_grams: defVariant.weight_in_grams,
+    is_default: defVariant.is_default,
+    status: defVariant.status,
     discountPercentage,
     stock,
     stock_quantity: stock,
@@ -156,19 +187,26 @@ export function normalizeProduct(item: any, inventoryMap?: Map<string, any>): Ca
     is_available: isAvailable,
     is_in_stock: isAvailable,
     attributes: defVariant.attributes || [{ attribute_name: "Pack Size", value: defVariant.variant_name || unit }],
-    image_url: defVariant.image_url || defVariant.image || imageUrl,
+    image_url: defVariant.image_url || defVariant.image || extractFirstImageUrl(defVariant.images) || imageUrl,
     images: Array.isArray(defVariant.images) && defVariant.images.length > 0 ? defVariant.images : (defVariant.image_url ? [{ image_url: defVariant.image_url, is_primary: true }] : []),
   } : undefined;
 
   const normalizedSelectedVariant = item.selected_variant ? {
     id: item.selected_variant.id,
+    product_id: item.selected_variant.product_id || item.id,
     sku: item.selected_variant.sku,
+    barcode: item.selected_variant.barcode ?? null,
+    slug: item.selected_variant.slug,
     name: item.selected_variant.variant_name || item.selected_variant.name || unit,
     variant_name: item.selected_variant.variant_name || unit,
+    full_name: item.selected_variant.full_name || item.selected_variant.variant_name,
     unit: item.selected_variant.unit || item.selected_variant.variant_name || unit,
     price: Number(item.selected_variant.selling_price ?? sellingPrice),
     selling_price: Number(item.selected_variant.selling_price ?? sellingPrice),
     mrp: Number(item.selected_variant.mrp ?? mrp),
+    weight_in_grams: item.selected_variant.weight_in_grams,
+    is_default: item.selected_variant.is_default,
+    status: item.selected_variant.status,
     stock: item.selected_variant.stock_quantity !== undefined && item.selected_variant.stock_quantity !== null && !isNaN(Number(item.selected_variant.stock_quantity))
       ? Number(item.selected_variant.stock_quantity)
       : stock,
@@ -179,7 +217,7 @@ export function normalizeProduct(item: any, inventoryMap?: Map<string, any>): Ca
     is_available: item.selected_variant.is_in_stock !== false && item.selected_variant.is_available !== false && isAvailable,
     is_in_stock: item.selected_variant.is_in_stock !== false && item.selected_variant.is_available !== false && isAvailable,
     attributes: item.selected_variant.attributes || [{ attribute_name: "Pack Size", value: item.selected_variant.variant_name || unit }],
-    image_url: item.selected_variant.image_url || item.selected_variant.image || imageUrl,
+    image_url: item.selected_variant.image_url || item.selected_variant.image || extractFirstImageUrl(item.selected_variant.images) || imageUrl,
     images: Array.isArray(item.selected_variant.images) && item.selected_variant.images.length > 0 ? item.selected_variant.images : (item.selected_variant.image_url ? [{ image_url: item.selected_variant.image_url, is_primary: true }] : []),
   } : undefined;
 
@@ -194,6 +232,9 @@ export function normalizeProduct(item: any, inventoryMap?: Map<string, any>): Ca
     category_name: item.category_name || item.category?.name || "",
     category_slug: item.category_slug || item.category?.slug || "",
     description: item.description || "",
+    food_preference: item.food_preference,
+    product_type: item.product_type,
+    tags: Array.isArray(item.tags) ? item.tags : [],
     image_url: imageUrl,
     images: Array.isArray(item.images) && item.images.length > 0
       ? item.images
