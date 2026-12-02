@@ -62,23 +62,37 @@ export function useLocationStore() {
       // If dark store changed, invalidate catalog and inventory queries
       if (newLocation.darkStoreId && newLocation.darkStoreId !== prevStoreId) {
         queryClient.invalidateQueries({ queryKey: ["products"] });
+        queryClient.invalidateQueries({ queryKey: ["inventory"] });
         queryClient.invalidateQueries({ queryKey: ["store-inventory"] });
         queryClient.invalidateQueries({ queryKey: ["catalog"] });
+        queryClient.invalidateQueries({ queryKey: ["stores"] });
       }
     },
     [currentLocation.darkStoreId, setCurrentLocation, setHasUserSetLocation, queryClient]
   );
 
   /**
-   * Resolve dark store by area ID or GPS coordinates
+   * Resolve dark store by pincode, pincode_id, area ID, or GPS coordinates
    */
   const resolveServingStore = useCallback(
-    async (params: { areaId?: string; coordinates?: GeoCoordinates }) => {
+    async (params: {
+      pincode?: string;
+      pincodeId?: string;
+      areaId?: string;
+      coordinates?: GeoCoordinates;
+    }) => {
       setIsLocating(true);
       try {
         let resolvedStore: any = null;
 
-        if (params.areaId) {
+        if (params.pincode || params.pincodeId) {
+          resolvedStore = await resolveDeliveryStoreApi({
+            pincode: params.pincode,
+            pincode_id: params.pincodeId,
+          });
+        }
+
+        if (!resolvedStore && params.areaId) {
           try {
             const { locationService } = await import("@/services/location-service");
             const res = await locationService.resolveStoreByArea(params.areaId);

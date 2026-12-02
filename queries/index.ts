@@ -1,6 +1,7 @@
 export * from "./query-keys";
 export * from "./catalog";
 export * from "./inventory";
+export * from "./store/use-store-queries";
 export * from "./location/use-geocode-query";
 export * from "./location/use-location-hierarchy-queries";
 export * from "./location/use-customer-locations-query";

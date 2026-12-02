@@ -64,6 +64,7 @@ export const API_ENDPOINTS = {
     SUBCATEGORIES: "/catalog/subcategories",
     PRODUCTS: "/catalog/products",
     PRODUCT_DETAIL: (slug: string) => `/catalog/products/${slug}`,
+    VARIANT_DETAIL: (variantId: string) => `/catalog/variants/${variantId}`,
   },
   CART: {
     MY: "/cart/my",
@@ -157,6 +158,8 @@ export const API_ENDPOINTS = {
     BANNERS: "/cms/banners",
   },
   STORES: {
+    LIST: "/stores",
+    BY_PINCODE: "/stores/by-pincode",
     DETAIL: (storeId: string) => `/stores/${storeId}`,
     INVENTORY: (storeId: string) => `/stores/${storeId}/inventory`,
     RESOLVE_DELIVERY: "/stores/resolve-delivery",

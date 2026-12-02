@@ -4,8 +4,10 @@ import React, { useMemo, useState, useTransition, useEffect, useCallback } from 
 import { usePathname, useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { Product } from "@/types/product";
+import type { PublicVariantDetail } from "@/types/catalog";
 import { useCart } from "@/hooks/use-cart";
 import { useWishlist } from "@/hooks/use-wishlist";
+import { useVariantDetailQuery } from "@/queries/catalog/use-variant-detail-query";
 
 import {
   CartControl,
@@ -22,12 +24,14 @@ import {
 export interface ProductDetailViewProps {
   product: Product;
   initialVariantId?: string;
+  initialVariantDetail?: PublicVariantDetail | null;
   relatedProducts?: Product[];
 }
 
 export function ProductDetailView({
   product,
   initialVariantId,
+  initialVariantDetail,
   relatedProducts = [],
 }: ProductDetailViewProps) {
   const router = useRouter();
@@ -51,19 +55,62 @@ export function ProductDetailView({
     initialVariantId ?? p.selected_variant?.id ?? variants[0]?.id
   );
 
-  const active: any =
+  const baseActive: any =
     variants.find((v) => v.id === variantId) ?? p.selected_variant ?? variants[0] ?? null;
+
+  const { data: liveVariantDetail, isFetching: isVariantLoading } = useVariantDetailQuery(
+    baseActive?.id,
+    baseActive?.id && initialVariantDetail?.id === baseActive.id
+      ? initialVariantDetail
+      : undefined
+  );
+
+  // Merge full public variant details (/catalog/variants/:variantId) with store inventory/stock from baseActive
+  const active: any = useMemo(() => {
+    if (!baseActive && !liveVariantDetail) return null;
+    if (!liveVariantDetail || (baseActive?.id && liveVariantDetail.id !== baseActive.id)) {
+      return baseActive;
+    }
+
+    const primaryAttr = liveVariantDetail.attributes?.[0];
+    const resolvedUnit =
+      primaryAttr?.display_value ||
+      primaryAttr?.value ||
+      baseActive?.unit ||
+      liveVariantDetail.variant_name;
+
+    return {
+      ...(baseActive || {}),
+      ...liveVariantDetail,
+      unit: resolvedUnit,
+      price: Number(liveVariantDetail.selling_price ?? baseActive?.price ?? 0),
+      selling_price: Number(liveVariantDetail.selling_price ?? baseActive?.selling_price ?? 0),
+      mrp: Number(liveVariantDetail.mrp ?? baseActive?.mrp ?? 0),
+      stock: baseActive?.stock,
+      stock_quantity: baseActive?.stock_quantity,
+      isAvailable: baseActive?.isAvailable,
+      is_in_stock: baseActive?.is_in_stock,
+      attributes:
+        liveVariantDetail.attributes && liveVariantDetail.attributes.length > 0
+          ? liveVariantDetail.attributes
+          : baseActive?.attributes || [],
+      images:
+        liveVariantDetail.images && liveVariantDetail.images.length > 0
+          ? liveVariantDetail.images
+          : baseActive?.images || [],
+    };
+  }, [baseActive, liveVariantDetail]);
 
   // Selected Variant / Product Pricing & Stock
   const price = Number(active?.selling_price ?? active?.price ?? product.price ?? 0);
   const mrp = Number(active?.mrp ?? product.mrp ?? price);
   const discount = mrp > price ? Math.round(((mrp - price) / mrp) * 100) : 0;
   const available = active
-    ? active.isAvailable !== false && active.is_in_stock !== false
+    ? active.isAvailable !== false && active.is_in_stock !== false && active.status !== "INACTIVE"
     : product.isAvailable !== false && product.is_in_stock !== false;
   const stock = Number(active?.stock_quantity ?? active?.stock ?? product.stock ?? 50);
   const maxQty = Math.max(1, Math.min(stock || 10, 10));
-  const unitLabel = active?.unit || product.unit || "1 pack";
+  const unitLabel = active?.unit || active?.variant_name || product.unit || "1 pack";
   const isVeg = p.is_veg ?? true;
   const eta = product.deliveryEtaMinutes || 8;
 
@@ -234,6 +281,7 @@ export function ProductDetailView({
                 product={product}
                 activeVariant={active}
                 unitLabel={unitLabel}
+                isLoadingVariant={isVariantLoading}
               />
             </div>
           </section>

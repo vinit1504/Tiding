@@ -9,6 +9,7 @@ export const QUERY_KEYS = {
     BRAND: (id: string) => [...QUERY_KEYS.CATALOG.ALL, "brand", id] as const,
     PRODUCTS: (params?: Record<string, unknown>) => [...QUERY_KEYS.CATALOG.ALL, "products", params] as const,
     PRODUCT: (slug: string) => [...QUERY_KEYS.CATALOG.ALL, "product", slug] as const,
+    VARIANT: (variantId: string) => [...QUERY_KEYS.CATALOG.ALL, "variant", variantId] as const,
     FLASH_DEALS: () => [...QUERY_KEYS.CATALOG.ALL, "flash-deals"] as const,
     SUGGESTIONS: (query: string) => [...QUERY_KEYS.CATALOG.ALL, "suggestions", query] as const,
   },
@@ -26,6 +27,8 @@ export const QUERY_KEYS = {
       [...QUERY_KEYS.LOCATION.ALL, "cities", stateId, params] as const,
     PINCODES: (cityId?: string, params?: Record<string, unknown>) =>
       [...QUERY_KEYS.LOCATION.ALL, "pincodes", cityId, params] as const,
+    PINCODE_SEARCH: (search: string) =>
+      [...QUERY_KEYS.LOCATION.ALL, "pincode-search", search] as const,
     AREAS: (params?: Record<string, unknown>) => [...QUERY_KEYS.LOCATION.ALL, "areas", params] as const,
     AREA_BY_SLUG: (slug: string) => [...QUERY_KEYS.LOCATION.ALL, "area-slug", slug] as const,
     AREA_BY_ID: (id: string) => [...QUERY_KEYS.LOCATION.ALL, "area-id", id] as const,
@@ -108,6 +111,9 @@ export const QUERY_KEYS = {
   },
   STORES: {
     ALL: ["stores"] as const,
+    LIST: (params?: Record<string, unknown>) => [...QUERY_KEYS.STORES.ALL, "list", params] as const,
+    BY_PINCODE: (params?: Record<string, unknown>) =>
+      [...QUERY_KEYS.STORES.ALL, "by-pincode", params] as const,
     DETAIL: (storeId: string) => [...QUERY_KEYS.STORES.ALL, "detail", storeId] as const,
   },
 } as const;

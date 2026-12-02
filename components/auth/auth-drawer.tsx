@@ -1,22 +1,14 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
-import { useAtom } from "jotai";
+import Image from "next/image";
+import { useRouter } from "next/navigation";
+import { useAtom, useSetAtom } from "jotai";
 import {
-  User,
   Mail,
-  Phone,
   CheckCircle,
-  LogOut,
   ArrowRight,
-  ShieldCheck,
-  TicketPercent,
-  MapPin,
   RefreshCw,
-  Package,
-  Wallet,
-  Headphones,
-  ChevronRight,
   X,
   ArrowLeft,
   Sparkles,
@@ -25,102 +17,147 @@ import {
   Loader2,
   Lock,
   Clock,
-  BadgeCheck,
-  type LucideIcon,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
-  Drawer,
-  DrawerContent,
-  DrawerTitle,
-  DrawerDescription,
-  DrawerClose,
-} from "@/components/ui/drawer";
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  DialogDescription,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import {
   isAuthDrawerOpenAtom,
-  isLocationModalOpenAtom,
   userProfileAtom,
   authSessionAtom,
 } from "@/stores";
 import { SITE_CONFIG } from "@/lib/constants/site-config";
-import { getUserDisplayInitials, getUserFirstName } from "@/lib/utils";
-import { useRouter } from "next/navigation";
-import { toast } from "sonner";
+import { getUserFirstName } from "@/lib/utils";
 import { authService } from "@/services/auth-service";
-import { useAuth } from "@/hooks/use-auth";
 import { cartService } from "@/lib/api/cart-service";
 
 const EMPTY_OTP = ["", "", "", "", "", ""];
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-/** Mask contact so the OTP screen feels safer: ab***@gmail.com / 98****3210 */
-function maskContact(method: "email" | "phone", value: string) {
-  if (method === "email") {
-    const [name = "", domain = ""] = value.split("@");
-    if (!domain) return value;
-    return `${name.slice(0, 2)}${"•".repeat(Math.max(name.length - 2, 2))}@${domain}`;
-  }
-  return value.length === 10 ? `${value.slice(0, 2)}••••••${value.slice(-2)}` : value;
+function maskEmail(value: string) {
+  const [name = "", domain = ""] = value.split("@");
+  if (!domain) return value;
+  return `${name.slice(0, 2)}${"•".repeat(Math.max(name.length - 2, 2))}@${domain}`;
 }
 
-/** Reusable account menu row */
-function MenuItem({
-  icon: Icon,
-  title,
-  subtitle,
-  tint,
-  onClick,
-}: {
-  icon: LucideIcon;
-  title: string;
-  subtitle: string;
-  tint: string;
-  onClick: () => void;
-}) {
+function DeliveryIllustration() {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="group flex w-full cursor-pointer items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3.5 text-left transition-all hover:-translate-y-px hover:border-[#0c831f]/30 hover:bg-[var(--surface-secondary)]/60 hover:shadow-sm active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0c831f]/30"
+    <svg
+      viewBox="0 0 320 195"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className="h-44 w-full max-w-[290px] select-none drop-shadow-sm"
+      aria-hidden="true"
     >
-      <div className="flex items-center gap-3.5">
-        <div
-          className={`flex h-10 w-10 items-center justify-center rounded-xl transition-transform group-hover:scale-105 ${tint}`}
-        >
-          <Icon className="h-[18px] w-[18px]" />
-        </div>
-        <div>
-          <p className="text-[13px] font-semibold text-[var(--text-primary)]">{title}</p>
-          <p className="text-xs font-normal text-[var(--text-muted)]">{subtitle}</p>
-        </div>
-      </div>
-      <ChevronRight className="h-4 w-4 text-[var(--text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-[#0c831f]" />
-    </button>
+      <ellipse cx="160" cy="180" rx="122" ry="11" fill="#DFC8B4" fillOpacity="0.55" />
+
+      {/* Sparkle & speed accents */}
+      <path d="M54 92L67 79L63 95L75 89L60 107" fill="#FFFFFF" fillOpacity="0.95" />
+      <path d="M108 58L114 40L121 58L133 48L123 66" fill="#FFFFFF" fillOpacity="0.9" />
+      <circle cx="90" cy="72" r="3.5" fill="#18A818" fillOpacity="0.5" />
+      <circle cx="260" cy="60" r="3.5" fill="#F59E0B" fillOpacity="0.7" />
+
+      {/* Delivery arm passing grocery bag */}
+      <path
+        d="M-4 132C22 130 48 126 70 116C77 113 84 116 88 121C91 125 89 132 83 135C63 145 36 154 -4 160V132Z"
+        fill="#D98B5F"
+      />
+      <path d="M68 117C76 113 85 115 90 122L77 130L68 117Z" fill="#C6764B" />
+
+      {/* Groceries peeking out of bag */}
+      <path
+        d="M84 108C76 90 86 74 99 82C102 70 118 72 118 88C128 82 137 94 127 108H84Z"
+        fill="#18A818"
+      />
+      <path d="M98 106C96 93 102 84 108 80" stroke="#0C831F" strokeWidth="2.5" strokeLinecap="round" />
+
+      <rect
+        x="114"
+        y="74"
+        width="20"
+        height="46"
+        rx="10"
+        transform="rotate(14 114 74)"
+        fill="#F4A261"
+      />
+      <path d="M118 88L126 91M115 99L123 102" stroke="#E07A38" strokeWidth="2" strokeLinecap="round" />
+
+      <rect x="130" y="82" width="24" height="36" rx="4" fill="#FFFFFF" />
+      <rect x="130" y="93" width="24" height="12" fill="#EAF8EA" />
+      <circle cx="142" cy="99" r="3" fill="#0C831F" />
+
+      <circle cx="157" cy="104" r="10" fill="#EF4444" />
+      <path d="M157 94C158 90 161 88 164 88" stroke="#0C831F" strokeWidth="2" strokeLinecap="round" />
+
+      {/* Kraft grocery bag */}
+      <path d="M72 110H166L172 180H66L72 110Z" fill="#C98A5B" />
+      <path d="M150 110H166L172 180H154L150 110Z" fill="#B57647" />
+      <path d="M96 110C96 93 124 93 124 110" stroke="#7C4A27" strokeWidth="4" strokeLinecap="round" />
+      <path d="M116 110C116 93 144 93 144 110" stroke="#5E351A" strokeWidth="4" strokeLinecap="round" />
+
+      <rect x="88" y="134" width="56" height="24" rx="6" fill="#0C831F" />
+      <text
+        x="116"
+        y="150"
+        textAnchor="middle"
+        fill="#FFFFFF"
+        fontSize="11"
+        fontWeight="700"
+        fontFamily="system-ui, sans-serif"
+      >
+        tiding
+      </text>
+
+      {/* Happy shopper */}
+      <circle cx="222" cy="102" r="30" fill="#1E293B" />
+      <circle cx="248" cy="124" r="14" fill="#1E293B" />
+      <path
+        d="M174 180C176 148 196 136 222 136C248 136 268 148 272 180H174Z"
+        fill="#18A818"
+      />
+      <path d="M196 142C204 150 240 150 248 142" stroke="#0C831F" strokeWidth="3" strokeLinecap="round" />
+      <rect x="215" y="122" width="14" height="16" rx="6" fill="#F1B594" />
+      <circle cx="222" cy="104" r="21" fill="#F6C2A3" />
+      <path
+        d="M201 100C203 84 218 80 232 84C240 87 243 94 243 100C234 93 214 93 201 100Z"
+        fill="#1E293B"
+      />
+      <circle cx="213" cy="104" r="2.2" fill="#1E293B" />
+      <circle cx="229" cy="104" r="2.2" fill="#1E293B" />
+      <circle cx="208" cy="110" r="3.5" fill="#FB7185" fillOpacity="0.4" />
+      <circle cx="234" cy="110" r="3.5" fill="#FB7185" fillOpacity="0.4" />
+      <path d="M216 113C219 117 224 117 227 113" stroke="#7C2D12" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M198 102C198 82 246 82 246 102" stroke="#0C831F" strokeWidth="4.5" strokeLinecap="round" />
+      <rect x="193" y="96" width="9" height="16" rx="4.5" fill="#0C831F" />
+      <rect x="242" y="96" width="9" height="16" rx="4.5" fill="#0C831F" />
+      <circle cx="170" cy="142" r="8" fill="#F6C2A3" />
+    </svg>
   );
 }
 
 export function AuthDrawer() {
   const router = useRouter();
   const [isOpen, setIsOpen] = useAtom(isAuthDrawerOpenAtom);
-  const [, setIsLocationModalOpen] = useAtom(isLocationModalOpenAtom);
   const [user, setUser] = useAtom(userProfileAtom);
-  const [, setSession] = useAtom(authSessionAtom);
+  const setSession = useSetAtom(authSessionAtom);
 
-  // Auth mode: email or phone
-  const [authMethod, setAuthMethod] = useState<"email" | "phone">("email");
   const [step, setStep] = useState<"input" | "otp">("input");
   const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState("");
-
-  // 6-digit OTP state
+  const [emailError, setEmailError] = useState("");
   const [otpDigits, setOtpDigits] = useState<string[]>(EMPTY_OTP);
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isResending, setIsResending] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [hasError, setHasError] = useState(false);
 
-  // Resend cooldown timer
+  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const isVerifyingRef = useRef(false);
+
   useEffect(() => {
     if (cooldown <= 0) return;
     const timer = setInterval(() => {
@@ -129,115 +166,80 @@ export function AuthDrawer() {
     return () => clearInterval(timer);
   }, [cooldown]);
 
-  // Reset form state when drawer closes
   useEffect(() => {
-    if (!isOpen && !user) {
+    if (!isOpen) {
       setStep("input");
       setOtpDigits(EMPTY_OTP);
+      setEmailError("");
       setIsLoading(false);
       setHasError(false);
     }
-  }, [isOpen, user]);
+  }, [isOpen]);
 
-  // Auto-focus first OTP box when entering OTP step
   useEffect(() => {
-    if (step === "otp") {
-      const timer = setTimeout(() => {
-        inputRefs.current[0]?.focus();
-      }, 150);
-      return () => clearTimeout(timer);
-    }
+    if (step !== "otp") return;
+    const timer = setTimeout(() => inputRefs.current[0]?.focus(), 150);
+    return () => clearTimeout(timer);
   }, [step]);
 
-  const goTo = (path: string) => {
+  const navigateAndClose = (path: string) => {
     setIsOpen(false);
     router.push(path);
   };
 
-  const { logout } = useAuth();
-
-  // Handle Logout
-  const handleLogout = async () => {
-    await logout("/");
-  };
-
-  // Handle Send OTP
   const handleSendOtp = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
+    e?.preventDefault();
+    const cleanEmail = email.trim().toLowerCase();
 
-    if (authMethod === "email") {
-      const cleanEmail = email.trim().toLowerCase();
-      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-        toast.error("Please enter a valid email address");
-        return;
-      }
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      const msg = "Please enter a valid email address";
+      setEmailError(msg);
+      toast.error(msg);
+      return;
+    }
 
-      setIsLoading(true);
-      try {
-        const data = await authService.sendEmailOtp(cleanEmail);
-        setEmail(cleanEmail);
-        setStep("otp");
-        setCooldown(60);
-        setOtpDigits(EMPTY_OTP);
-        toast.success(data?.message || `Verification code sent to ${cleanEmail}`);
-      } catch (err: any) {
-        toast.error(err?.message || "Failed to send verification code. Please try again.");
-      } finally {
-        setIsLoading(false);
-      }
-    } else {
-      const cleanPhone = phone.trim().replace(/\D/g, "");
-      if (!cleanPhone || cleanPhone.length !== 10) {
-        toast.error("Please enter a valid 10-digit mobile number");
-        return;
-      }
-
-      setIsLoading(true);
-      try {
-        const data = await authService.sendOtp(cleanPhone);
-        setStep("otp");
-        setCooldown(60);
-        setOtpDigits(EMPTY_OTP);
-        toast.success(data?.message || `Verification code sent to +91 ${cleanPhone}`);
-      } catch (err: any) {
-        toast.error(err?.message || "Failed to send SMS code. Please try with Email.");
-      } finally {
-        setIsLoading(false);
-      }
+    setEmailError("");
+    setIsLoading(true);
+    try {
+      const data = await authService.sendEmailOtp(cleanEmail);
+      setEmail(cleanEmail);
+      setStep("otp");
+      setCooldown(60);
+      setOtpDigits(EMPTY_OTP);
+      toast.success(data?.message || `Verification code sent to ${cleanEmail}`);
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to send verification code. Please try again."
+      );
+    } finally {
+      setIsLoading(false);
     }
   };
 
-  // Handle Resend OTP
   const handleResendOtp = async () => {
     if (cooldown > 0 || isResending) return;
     setIsResending(true);
     try {
-      if (authMethod === "email") {
-        const cleanEmail = email.trim().toLowerCase();
-        await authService.sendEmailOtp(cleanEmail);
-      } else {
-        await authService.sendOtp(phone.trim());
-      }
+      await authService.sendEmailOtp(email.trim().toLowerCase());
       setCooldown(60);
       setOtpDigits(EMPTY_OTP);
       setHasError(false);
       inputRefs.current[0]?.focus();
       toast.success("New verification code sent!");
-    } catch (err: any) {
-      toast.error(err?.message || "Could not resend OTP. Please try again shortly.");
+    } catch (err: unknown) {
+      toast.error(
+        err instanceof Error ? err.message : "Could not resend OTP. Please try again shortly."
+      );
     } finally {
       setIsResending(false);
     }
   };
 
-  const isVerifyingRef = useRef(false);
-
-  // Handle Verify OTP
   const executeVerifyOtp = async (codeToVerify?: string) => {
     if (isVerifyingRef.current) return;
     const cleanOtp = (codeToVerify || otpDigits.join("")).trim();
 
-    if (!cleanOtp || cleanOtp.length !== 6) {
+    if (cleanOtp.length !== 6) {
       toast.error("Please enter the complete 6-digit verification code");
       return;
     }
@@ -247,15 +249,8 @@ export function AuthDrawer() {
     setHasError(false);
 
     try {
-      let result;
-      if (authMethod === "email") {
-        const cleanEmail = email.trim().toLowerCase();
-        result = await authService.verifyEmailOtp(cleanEmail, cleanOtp);
-      } else {
-        result = await authService.verifyOtp(phone.trim(), cleanOtp);
-      }
-
-      const { accessToken, user: newUser } = result;
+      const cleanEmail = email.trim().toLowerCase();
+      const { accessToken, user: newUser } = await authService.verifyEmailOtp(cleanEmail, cleanOtp);
 
       setUser(newUser);
       setSession({
@@ -264,7 +259,6 @@ export function AuthDrawer() {
         isAuthenticated: true,
       });
 
-      // Merge anonymous cart into account
       cartService.mergeGuestCart().catch((err) => {
         console.warn("Guest cart merge warning:", err);
       });
@@ -273,60 +267,53 @@ export function AuthDrawer() {
       setStep("input");
       setOtpDigits(EMPTY_OTP);
       setEmail("");
-      setPhone("");
+      setEmailError("");
       toast.success(`Welcome back, ${getUserFirstName(newUser)}!`);
 
-      // Check redirect if user was trying to access checkout
-      if (typeof window !== "undefined") {
-        const redirectPath = sessionStorage.getItem("tiding_auth_redirect");
-        if (redirectPath) {
-          sessionStorage.removeItem("tiding_auth_redirect");
-          router.push(redirectPath);
-        }
+      const redirectPath = sessionStorage.getItem("tiding_auth_redirect");
+      if (redirectPath) {
+        sessionStorage.removeItem("tiding_auth_redirect");
+        router.push(redirectPath);
       }
-    } catch (err: any) {
-      // Shake the boxes, clear them and refocus so the user can retry immediately
+    } catch (err: unknown) {
       setHasError(true);
       setOtpDigits(EMPTY_OTP);
       setTimeout(() => inputRefs.current[0]?.focus(), 50);
       setTimeout(() => setHasError(false), 600);
-      toast.error(err?.message || "Invalid or expired verification code");
+      toast.error(err instanceof Error ? err.message : "Invalid or expired verification code");
     } finally {
       isVerifyingRef.current = false;
       setIsLoading(false);
     }
   };
 
+  const applyOtpPaste = (raw: string) => {
+    const pasted = raw.replace(/\D/g, "").slice(0, 6);
+    if (!pasted) return;
+    const updated = Array.from({ length: 6 }, (_, i) => pasted[i] || "");
+    setOtpDigits(updated);
+    if (pasted.length === 6) {
+      executeVerifyOtp(pasted);
+    } else {
+      inputRefs.current[pasted.length]?.focus();
+    }
+  };
+
   const handleOtpChange = (index: number, val: string) => {
     const cleaned = val.replace(/\D/g, "");
-
-    // Handling pasted multi-digit string
     if (cleaned.length > 1) {
-      const chars = cleaned.slice(0, 6).split("");
-      const updated = [...otpDigits];
-      for (let i = 0; i < 6; i++) {
-        if (chars[i]) updated[i] = chars[i];
-      }
-      setOtpDigits(updated);
-      const nextIndex = Math.min(chars.length, 5);
-      inputRefs.current[nextIndex]?.focus();
-      if (chars.length >= 6) {
-        executeVerifyOtp(chars.slice(0, 6).join(""));
-      }
+      applyOtpPaste(cleaned);
       return;
     }
 
-    const singleDigit = cleaned.slice(-1);
     const updated = [...otpDigits];
-    updated[index] = singleDigit;
+    updated[index] = cleaned.slice(-1);
     setOtpDigits(updated);
 
-    // Auto-focus next input
-    if (singleDigit && index < 5) {
+    if (updated[index] && index < 5) {
       inputRefs.current[index + 1]?.focus();
     }
 
-    // Auto trigger verification on 6th digit
     const fullCode = updated.join("");
     if (fullCode.length === 6 && !updated.includes("")) {
       executeVerifyOtp(fullCode);
@@ -335,13 +322,12 @@ export function AuthDrawer() {
 
   const handleOtpKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Backspace") {
-      if (!otpDigits[index] && index > 0) {
-        const updated = [...otpDigits];
+      const updated = [...otpDigits];
+      if (!updated[index] && index > 0) {
         updated[index - 1] = "";
         setOtpDigits(updated);
         inputRefs.current[index - 1]?.focus();
       } else {
-        const updated = [...otpDigits];
         updated[index] = "";
         setOtpDigits(updated);
       }
@@ -352,35 +338,16 @@ export function AuthDrawer() {
     }
   };
 
-  const handleOtpPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
-    e.preventDefault();
-    const pasted = e.clipboardData.getData("text").replace(/\D/g, "").slice(0, 6);
-    if (!pasted) return;
-    const chars = pasted.split("");
-    const updated = [...otpDigits];
-    for (let i = 0; i < 6; i++) {
-      updated[i] = chars[i] || "";
-    }
-    setOtpDigits(updated);
-    if (chars.length >= 6) {
-      executeVerifyOtp(chars.slice(0, 6).join(""));
-    } else {
-      inputRefs.current[chars.length]?.focus();
-    }
-  };
+  if (user) return null;
 
-  const inputClass =
-    "h-12 rounded-2xl border-[var(--border)] bg-[var(--surface)] pl-11 text-sm font-normal shadow-xs transition-all focus-visible:border-[#0c831f] focus-visible:ring-4 focus-visible:ring-[#0c831f]/10";
+  const isEmailValid = EMAIL_REGEX.test(email.trim());
 
   return (
-    <Drawer open={isOpen} onOpenChange={setIsOpen}>
-      <DrawerContent
-        side="right"
-        size="md"
-        // Wider: full width on mobile, 520px on tablet, 560px on desktop
-        className="flex h-full w-full flex-col overflow-hidden border-l border-[var(--border)] bg-[var(--surface)] p-0 text-[var(--text-primary)] shadow-2xl sm:!max-w-[520px] lg:!max-w-[560px]"
+    <Dialog open={isOpen} onOpenChange={setIsOpen}>
+      <DialogContent
+        hideCloseButton
+        className="w-[94vw] max-w-[740px] gap-0 overflow-hidden rounded-[28px] border border-white/60 bg-gradient-to-br from-[#FDE9D7] via-[#FFF5EC] to-[#E7F8EA] p-0 shadow-[0_24px_70px_-12px_rgba(16,37,26,0.35)] sm:p-4"
       >
-        {/* Local keyframes for the OTP shake + soft hero glow */}
         <style>{`
           @keyframes tiding-shake {
             0%,100% { transform: translateX(0); }
@@ -390,536 +357,376 @@ export function AuthDrawer() {
             80% { transform: translateX(4px); }
           }
           @keyframes tiding-step-in {
-            from { opacity: 0; transform: translateY(8px); }
+            from { opacity: 0; transform: translateY(6px); }
             to { opacity: 1; transform: translateY(0); }
           }
           .tiding-shake { animation: tiding-shake 0.45s ease-in-out; }
-          .tiding-step { animation: tiding-step-in 0.28s ease-out; }
+          .tiding-step { animation: tiding-step-in 0.24s ease-out; }
           @media (prefers-reduced-motion: reduce) {
             .tiding-shake, .tiding-step { animation: none; }
           }
         `}</style>
 
-        {/* Hidden Accessible Headings for Radix Accessibility */}
-        <DrawerTitle className="sr-only">
-          {user ? "My Account" : step === "otp" ? "Verify OTP" : "Login to Tiding"}
-        </DrawerTitle>
-        <DrawerDescription className="sr-only">
-          {user
-            ? "Manage profile, orders and addresses"
-            : "Sign in with one-time verification code"}
-        </DrawerDescription>
+        <DialogTitle className="sr-only">
+          {step === "otp" ? "Verify OTP" : "Login to Tiding"}
+        </DialogTitle>
+        <DialogDescription className="sr-only">
+          Sign in to Tiding using your email address and one-time verification code
+        </DialogDescription>
 
-        {/* ============================ HERO HEADER ============================ */}
-        <div className="relative h-48 w-full shrink-0 select-none overflow-hidden bg-black sm:h-56">
-          <video
-            autoPlay
-            loop
-            muted
-            playsInline
-            className="h-full w-full object-cover opacity-70 brightness-95"
-          >
-            <source src={SITE_CONFIG.loginVideoUrl} type="video/mp4" />
-          </video>
+        {/* Soft ambient glow inside modal background */}
+        <div className="pointer-events-none absolute -left-12 -top-12 h-44 w-44 rounded-full bg-amber-300/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-12 left-1/3 h-40 w-40 rounded-full bg-[#18A818]/15 blur-3xl" />
 
-          {/* Layered gradients: depth + brand glow from the bottom-left */}
-          <div className="absolute inset-0 bg-gradient-to-t from-[var(--surface)] via-black/50 to-black/30" />
-          <div className="absolute -bottom-16 -left-10 h-48 w-48 rounded-full bg-[#0c831f]/40 blur-3xl" />
-
-          {/* Top bar: back (OTP step) + close */}
-          <div className="absolute left-4 right-4 top-4 z-10 flex items-center justify-between">
-            {step === "otp" && !user ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setStep("input");
-                  setOtpDigits(EMPTY_OTP);
-                }}
-                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/40 text-white shadow-sm backdrop-blur-md transition-all hover:bg-black/60 active:scale-95"
-                aria-label="Back to contact input"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
-            ) : (
-              <div />
-            )}
-
-            <DrawerClose asChild>
-              <button
-                type="button"
-                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border border-white/15 bg-black/40 text-white shadow-sm backdrop-blur-md transition-all hover:bg-black/60 active:scale-95"
-                aria-label="Close drawer"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </DrawerClose>
-          </div>
-
-          {/* Headline, badges and step progress */}
-          <div className="absolute bottom-4 left-6 right-6 z-10 space-y-2 text-white">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-[#0c831f] px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white shadow-sm">
-                <Zap className="h-2.5 w-2.5 fill-white" />
-                Express Access
-              </span>
-              {!user && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/20 px-2.5 py-1 text-[10px] font-medium text-white/95 backdrop-blur-md">
-                  <Sparkles className="h-2.5 w-2.5 text-amber-300" />
-                  ₹100 welcome bonus
-                </span>
-              )}
-            </div>
-
-            <h3 className="text-xl font-bold tracking-tight drop-shadow-sm sm:text-2xl">
-              {user
-                ? `Hello, ${user.name}`
-                : step === "otp"
-                  ? "Enter verification code"
-                  : "Welcome to Tiding"}
-            </h3>
-
-            <p className="line-clamp-1 text-[13px] font-normal text-white/80">
-              {user
-                ? "Manage your orders, wallet & saved addresses"
-                : step === "otp"
-                  ? `We sent a 6-digit code to your ${authMethod}`
-                  : "Instant grocery delivery in 10 minutes"}
-            </p>
-
-            {/* Two-step progress indicator (login flow only) */}
-            {!user && (
-              <div className="flex items-center gap-1.5 pt-1" aria-hidden="true">
-                <span className="h-1 w-10 rounded-full bg-[#2fd152]" />
-                <span
-                  className={`h-1 w-10 rounded-full transition-colors duration-300 ${step === "otp" ? "bg-[#2fd152]" : "bg-white/30"
-                    }`}
+        <div className="relative grid grid-cols-1 items-stretch sm:grid-cols-[1fr_1.15fr]">
+          {/* ================= LEFT PROMO PANEL ================= */}
+          <div className="hidden flex-col justify-between px-5 pb-0 pt-5 sm:flex">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <Image
+                  src={SITE_CONFIG.logoUrl}
+                  alt={SITE_CONFIG.name}
+                  width={108}
+                  height={40}
+                  style={{ width: "auto", height: "auto" }}
+                  className="h-9 w-auto object-contain"
                 />
-              </div>
-            )}
-          </div>
-        </div>
 
-        {/* ============================ MAIN CONTENT ============================ */}
-        <div className="flex-1 overflow-y-auto px-6 py-6 sm:px-8">
-          {user ? (
-            /* ---------------------- LOGGED-IN VIEW ---------------------- */
-            <div className="tiding-step space-y-5">
-              {/* Profile card */}
-              <div className="flex items-center gap-4 rounded-3xl border border-[var(--border)] bg-gradient-to-br from-[var(--surface-secondary)]/70 to-[var(--surface)] p-4 shadow-xs">
-                <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#0c831f] to-[#18A818] text-lg font-bold tracking-wider text-white shadow-md">
-                  {user.email
-                    ? user.email.trim().charAt(0).toUpperCase()
-                    : getUserDisplayInitials(user)}
-                  <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full border-2 border-[var(--surface)] bg-emerald-500" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h4 className="truncate text-[15px] font-semibold text-[var(--text-primary)]">
-                      {user.name}
-                    </h4>
-                    {user.roles && user.roles.length > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded-md border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                        <BadgeCheck className="h-3 w-3" />
-                        {user.roles[0].replace("_", " ")}
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-0.5 truncate text-xs font-normal text-[var(--text-secondary)]">
-                    {user.email || user.phone || "Tiding Customer"}
-                  </p>
-                  {user.phone && user.email && (
-                    <p className="truncate text-[11px] font-normal text-[var(--text-muted)]">
-                      {user.phone}
-                    </p>
-                  )}
-                </div>
               </div>
 
-              {/* Wallet tile */}
-              <div
-                role="button"
-                tabIndex={0}
-                onClick={() => goTo("/wallet")}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") goTo("/wallet");
-                }}
-                className="group relative flex cursor-pointer items-center justify-between overflow-hidden rounded-3xl border border-[#0c831f]/25 bg-gradient-to-r from-[#0c831f]/15 via-[#0c831f]/5 to-transparent p-5 shadow-xs transition-all hover:border-[#0c831f]/45 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0c831f]/30"
-              >
-                <div className="pointer-events-none absolute -right-8 -top-8 h-28 w-28 rounded-full bg-[#0c831f]/10 blur-2xl" />
-                <div className="relative">
-                  <p className="text-xs font-medium text-[var(--text-secondary)]">
-                    Tiding Cash balance
-                  </p>
-                  <p className="mt-1 text-3xl font-bold tabular-nums text-[#0c831f]">
-                    ₹{user.walletBalance ?? 0}
-                  </p>
-                </div>
-                <div className="relative flex items-center gap-2">
-                  <span className="flex items-center gap-1.5 rounded-xl bg-[#0c831f] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition-colors group-hover:bg-[#0a6f1a]">
-                    <Wallet className="h-3.5 w-3.5" />
-                    Manage
-                  </span>
-                  <ChevronRight className="h-4 w-4 text-[#0c831f] transition-transform group-hover:translate-x-0.5" />
-                </div>
-              </div>
-
-              {/* Menu */}
               <div className="space-y-2">
-                <p className="px-1 text-xs font-semibold text-[var(--text-muted)]">
-                  Your account
+                <h2 className="text-[28px] font-extrabold leading-[1.15] tracking-tight text-[#10251A]">
+                  Everything
+                  <br />
+                  Delivered in
+                  <br />
+                  <span className="bg-gradient-to-r from-[#0c831f] to-[#18A818] bg-clip-text text-transparent">
+                    minutes
+                  </span>
+                </h2>
+                <p className="max-w-[230px] text-xs font-medium leading-relaxed text-[#4E6356]">
+                  Fresh veggies, dairy &amp; daily essentials right to your door.
                 </p>
-
-                <MenuItem
-                  icon={MapPin}
-                  title="My addresses"
-                  subtitle={`${user.savedAddresses?.length || 0} saved address${user.savedAddresses?.length === 1 ? "" : "es"
-                    }`}
-                  tint="bg-teal-500/10 text-teal-600 dark:text-teal-400"
-                  onClick={() => goTo("/addresses")}
-                />
-                <MenuItem
-                  icon={Package}
-                  title="My orders"
-                  subtitle="Track live deliveries & history"
-                  tint="bg-blue-500/10 text-blue-600 dark:text-blue-400"
-                  onClick={() => goTo("/orders")}
-                />
-                <MenuItem
-                  icon={User}
-                  title="Personal details"
-                  subtitle="Edit name, phone & account info"
-                  tint="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                  onClick={() => goTo("/profile")}
-                />
-                <MenuItem
-                  icon={TicketPercent}
-                  title="Deals & coupons"
-                  subtitle="Claim promo discounts & vouchers"
-                  tint="bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                  onClick={() => goTo("/offers")}
-                />
-                <MenuItem
-                  icon={Headphones}
-                  title="24x7 help & support"
-                  subtitle="Customer care & order help"
-                  tint="bg-purple-500/10 text-purple-600 dark:text-purple-400"
-                  onClick={() => goTo("/contact")}
-                />
               </div>
-
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleLogout}
-                className="h-11 w-full cursor-pointer rounded-2xl border-rose-200 text-xs font-semibold text-rose-600 transition-colors hover:bg-rose-50 dark:border-rose-900/40 dark:hover:bg-rose-950/20"
-              >
-                <LogOut className="mr-2 h-4 w-4" />
-                Log out
-              </Button>
             </div>
-          ) : step === "input" ? (
-            /* ---------------------- INPUT STEP ---------------------- */
-            <div className="tiding-step space-y-5">
-              {/* Segmented selector */}
-              <div
-                role="tablist"
-                aria-label="Sign in method"
-                className="flex items-center gap-1 rounded-2xl border border-[var(--border)]/60 bg-[var(--surface-secondary)] p-1"
-              >
-                {(
-                  [
-                    { id: "email", label: "Email address", Icon: Mail },
-                    { id: "phone", label: "Mobile number", Icon: Phone },
-                  ] as const
-                ).map(({ id, label, Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    role="tab"
-                    aria-selected={authMethod === id}
-                    onClick={() => setAuthMethod(id)}
-                    className={`flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-all ${authMethod === id
-                      ? "bg-[var(--surface)] font-semibold text-[#0c831f] shadow-sm"
-                      : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                      }`}
-                  >
-                    <Icon className="h-4 w-4" />
-                    <span>{label}</span>
-                  </button>
-                ))}
-              </div>
 
-              <form onSubmit={handleSendOtp} className="space-y-5">
-                {authMethod === "email" ? (
-                  <div className="space-y-2">
-                    <label
-                      htmlFor="auth-email"
-                      className="flex items-center justify-between text-[13px] font-medium text-[var(--text-secondary)]"
-                    >
-                      <span>Email ID</span>
-                      <span className="text-xs font-normal text-[var(--text-muted)]">
-                        We&apos;ll send a 6-digit code
-                      </span>
-                    </label>
-                    <div className="relative">
-                      <Mail className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-                      <Input
-                        id="auth-email"
-                        type="email"
-                        placeholder="yourname@domain.com"
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value.toLowerCase())}
-                        onBlur={() => setEmail((prev) => prev.trim().toLowerCase())}
-                        className={inputClass}
-                        autoFocus
-                        required
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-2">
-                    <label
-                      htmlFor="auth-phone"
-                      className="flex items-center justify-between text-[13px] font-medium text-[var(--text-secondary)]"
-                    >
-                      <span>Mobile number</span>
-                      <span className="text-xs font-normal text-[var(--text-muted)]">
-                        10-digit number
-                      </span>
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <div className="flex h-12 shrink-0 items-center justify-center rounded-2xl border border-[var(--border)] bg-[var(--surface-secondary)]/70 px-4 text-sm font-semibold text-[var(--text-primary)]">
-                        +91
-                      </div>
-                      <div className="relative flex-1">
-                        <Phone className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-muted)]" />
-                        <Input
-                          id="auth-phone"
-                          type="tel"
-                          inputMode="numeric"
-                          maxLength={10}
-                          placeholder="98765 43210"
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                          className={`${inputClass} tabular-nums tracking-wide`}
-                          autoFocus
-                          required
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <Button
-                  type="submit"
-                  disabled={isLoading || (authMethod === "email" ? !email : phone.length !== 10)}
-                  className="h-12 w-full cursor-pointer rounded-2xl bg-[#0c831f] text-sm font-semibold text-white shadow-md shadow-[#0c831f]/20 transition-all hover:bg-[#0a6f1a] active:scale-[0.99] disabled:opacity-50 disabled:shadow-none"
-                >
-                  {isLoading ? (
-                    <span className="flex items-center gap-2">
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Sending code...
-                    </span>
-                  ) : (
-                    <span className="flex items-center gap-2">
-                      Continue with OTP
-                      <ArrowRight className="h-4 w-4" />
-                    </span>
-                  )}
-                </Button>
-
-                {/* Perks */}
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { Icon: Zap, label: "10-min delivery", color: "text-[#0c831f]" },
-                    { Icon: ShieldCheck, label: "Safe & encrypted", color: "text-emerald-600" },
-                    { Icon: TicketPercent, label: "Exclusive deals", color: "text-amber-500" },
-                  ].map(({ Icon, label, color }) => (
-                    <div
-                      key={label}
-                      className="flex flex-col items-center gap-1.5 rounded-2xl border border-[var(--border)]/60 bg-[var(--surface-secondary)]/40 px-2 py-3 text-center text-[11px] font-normal leading-tight text-[var(--text-secondary)]"
-                    >
-                      <Icon className={`h-4 w-4 ${color}`} />
-                      <span>{label}</span>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Terms */}
-                <p className="pt-1 text-center text-xs font-normal leading-relaxed text-[var(--text-muted)]">
-                  By continuing, you agree to Tiding&apos;s{" "}
-                  <button
-                    type="button"
-                    onClick={() => goTo("/terms")}
-                    className="cursor-pointer font-medium text-[#0c831f] hover:underline"
-                  >
-                    Terms of Service
-                  </button>{" "}
-                  &{" "}
-                  <button
-                    type="button"
-                    onClick={() => goTo("/privacy-policy")}
-                    className="cursor-pointer font-medium text-[#0c831f] hover:underline"
-                  >
-                    Privacy Policy
-                  </button>
-                </p>
-              </form>
+            <div className="-mx-2 mt-3 flex items-end justify-center">
+              <DeliveryIllustration />
             </div>
-          ) : (
-            /* ---------------------- OTP STEP ---------------------- */
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                executeVerifyOtp();
-              }}
-              className="tiding-step space-y-6"
-            >
-              {/* Contact pill */}
-              <div className="flex items-center justify-between rounded-2xl border border-[var(--border)] bg-[var(--surface-secondary)]/40 p-3.5">
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#0c831f]/10 text-[#0c831f]">
-                    {authMethod === "email" ? (
-                      <Mail className="h-[18px] w-[18px]" />
-                    ) : (
-                      <Phone className="h-[18px] w-[18px]" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-normal text-[var(--text-muted)]">
-                      Code sent to
-                    </p>
-                    <p className="truncate text-sm font-medium text-[var(--text-primary)]">
-                      {authMethod === "email"
-                        ? maskContact("email", email.trim().toLowerCase())
-                        : `+91 ${maskContact("phone", phone.trim())}`}
-                    </p>
-                  </div>
-                </div>
+          </div>
 
+          {/* ================= RIGHT WHITE LOGIN CARD ================= */}
+          <div className="relative flex flex-col justify-between rounded-[22px] bg-white px-6 pb-6 pt-5 shadow-[0_10px_35px_-10px_rgba(16,37,26,0.12)] ring-1 ring-black/[0.04] sm:px-7 sm:py-7">
+            {/* Top controls */}
+            <div className="flex items-center justify-between gap-2">
+              {step === "otp" ? (
                 <button
                   type="button"
                   onClick={() => {
                     setStep("input");
                     setOtpDigits(EMPTY_OTP);
                   }}
-                  className="ml-2 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-[#0c831f] transition-colors hover:bg-[#0c831f]/10"
+                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 transition-all hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 active:scale-95"
+                  aria-label="Back to email input"
                 >
-                  <Edit2 className="h-3 w-3" />
-                  <span>Change</span>
+                  <ArrowLeft className="h-4 w-4" />
                 </button>
-              </div>
-
-              {/* OTP boxes */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-[13px] font-medium text-[var(--text-secondary)]">
-                    Enter 6-digit code
-                  </label>
-                  <span className="text-xs font-normal text-[var(--text-muted)]">
-                    Submits automatically
-                  </span>
+              ) : (
+                <div className="flex items-center sm:hidden">
+                  <Image
+                    src={SITE_CONFIG.logoUrl}
+                    alt={SITE_CONFIG.name}
+                    width={92}
+                    height={36}
+                    style={{ width: "auto", height: "auto" }}
+                    className="h-8 w-auto object-contain"
+                  />
                 </div>
+              )}
 
-                <div
-                  className={`flex items-center justify-between gap-2 py-1 sm:gap-3 ${hasError ? "tiding-shake" : ""
-                    }`}
-                >
-                  {otpDigits.map((digit, index) => (
-                    <input
-                      key={index}
-                      ref={(el) => {
-                        inputRefs.current[index] = el;
-                      }}
-                      type="text"
-                      inputMode="numeric"
-                      autoComplete={index === 0 ? "one-time-code" : "off"}
-                      pattern="[0-9]*"
-                      maxLength={1}
-                      value={digit}
-                      onChange={(e) => handleOtpChange(index, e.target.value)}
-                      onKeyDown={(e) => handleOtpKeyDown(index, e)}
-                      onPaste={handleOtpPaste}
-                      className={`h-14 w-full max-w-[56px] select-none rounded-2xl border text-center text-2xl font-medium tabular-nums outline-none transition-all duration-150 sm:h-16 ${hasError
-                        ? "border-rose-400 bg-rose-500/5 text-rose-600"
-                        : digit
-                          ? "border-[#0c831f] bg-[#0c831f]/[0.06] text-[var(--text-primary)] shadow-xs ring-4 ring-[#0c831f]/10"
-                          : "border-[var(--border)] bg-[var(--surface-secondary)]/40 text-[var(--text-primary)] hover:border-neutral-300 focus:border-[#0c831f] focus:bg-[var(--surface)] focus:ring-4 focus:ring-[#0c831f]/15 dark:hover:border-neutral-700"
+              <span className="hidden rounded-full bg-emerald-50 px-2.5 py-0.5 text-[10px] font-semibold tracking-wide text-[#0c831f] sm:inline-flex">
+                {step === "input" ? "Quick Sign In" : "OTP Verification"}
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                className="ml-auto flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition-all hover:border-slate-300 hover:bg-slate-100 hover:text-slate-800 active:scale-95"
+                aria-label="Close login modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {step === "input" ? (
+              /* ---------------------- EMAIL INPUT STEP ---------------------- */
+              <div className="tiding-step mt-4 flex flex-1 flex-col justify-between space-y-6">
+                <div className="space-y-5">
+                  <div className="space-y-1.5 text-center">
+                    <h3 className="text-[22px] font-extrabold leading-snug tracking-tight text-slate-900">
+                      Groceries delivered in{" "}
+                      <span className="text-[#0c831f]">minutes</span>
+                    </h3>
+                    <p className="text-xs text-slate-500">
+                      Enter your email to get a 6-digit login code
+                    </p>
+                  </div>
+
+                  <form onSubmit={handleSendOtp} className="space-y-3.5" noValidate>
+                    <div className="space-y-1.5">
+                      <label htmlFor="tiding-login-email" className="sr-only">
+                        Enter Email Address
+                      </label>
+                      <div
+                        className={`group flex h-12 items-center overflow-hidden rounded-xl border bg-slate-50/50 transition-all ${emailError
+                            ? "border-rose-400 bg-rose-50/30 ring-4 ring-rose-500/10"
+                            : "border-slate-200 hover:border-slate-300 focus-within:border-[#0c831f] focus-within:bg-white focus-within:ring-4 focus-within:ring-[#0c831f]/10"
+                          }`}
+                      >
+                        <div className="flex h-full shrink-0 items-center gap-1.5 border-r border-slate-200/80 bg-white/80 px-3.5 text-slate-700">
+                          <Mail className="h-4 w-4 text-[#0c831f]" />
+                          <span className="text-xs font-semibold">Email</span>
+                        </div>
+
+                        <input
+                          id="tiding-login-email"
+                          type="email"
+                          inputMode="email"
+                          autoComplete="email"
+                          placeholder="Enter Email Address"
+                          value={email}
+                          onChange={(e) => {
+                            const next = e.target.value.replace(/\s+/g, "").toLowerCase();
+                            setEmail(next);
+                            if (emailError && (!next || EMAIL_REGEX.test(next))) {
+                              setEmailError("");
+                            }
+                          }}
+                          onBlur={() => {
+                            const trimmed = email.trim().toLowerCase();
+                            setEmail(trimmed);
+                            if (trimmed && !EMAIL_REGEX.test(trimmed)) {
+                              setEmailError("Please enter a valid email address");
+                            }
+                          }}
+                          className="h-full min-w-0 flex-1 bg-transparent px-3.5 text-sm font-medium text-slate-900 placeholder:font-normal placeholder:text-slate-400 focus:outline-none"
+                          autoFocus
+                          required
+                        />
+
+                        {email && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEmail("");
+                              setEmailError("");
+                            }}
+                            className="mr-2.5 flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-700"
+                            aria-label="Clear email"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      {emailError && (
+                        <p className="px-1 text-[11px] font-medium text-rose-600">
+                          {emailError}
+                        </p>
+                      )}
+                    </div>
+
+                    <Button
+                      type="submit"
+                      disabled={isLoading || !isEmailValid}
+                      className={`group h-11 w-full cursor-pointer rounded-xl text-sm font-semibold transition-all active:scale-[0.99] ${isEmailValid
+                          ? "bg-gradient-to-r from-[#0c831f] to-[#15992a] text-white shadow-lg shadow-[#0c831f]/25 hover:from-[#0a6f1a] hover:to-[#0c831f]"
+                          : "bg-slate-200/90 text-slate-500 shadow-none hover:bg-slate-200/90 disabled:opacity-100"
                         }`}
-                      disabled={isLoading}
-                      aria-label={`Digit ${index + 1}`}
-                    />
-                  ))}
-                </div>
+                    >
+                      {isLoading ? (
+                        <span className="flex items-center gap-2">
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Sending OTP...
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1.5">
+                          Continue
+                          <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
+                        </span>
+                      )}
+                    </Button>
+                  </form>
 
-                {/* Resend row */}
-                <div className="flex items-center justify-between pt-1">
-                  <span className="text-xs font-normal text-[var(--text-muted)]">
-                    Didn&apos;t receive the code?
-                  </span>
-                  {cooldown > 0 ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)]/70 bg-[var(--surface-secondary)] px-3 py-1 text-xs font-normal tabular-nums text-[var(--text-secondary)]">
-                      <Clock className="h-3 w-3 text-[#0c831f]" />
-                      Resend in {cooldown}s
-                    </span>
-                  ) : (
+                  <p className="text-center text-[11px] leading-relaxed text-slate-500">
+                    By continuing, you agree to our
+                    <br />
                     <button
                       type="button"
-                      onClick={handleResendOtp}
-                      disabled={isResending || isLoading}
-                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium text-[#0c831f] transition-colors hover:bg-[#0c831f]/10 disabled:opacity-50"
+                      onClick={() => navigateAndClose("/terms")}
+                      className="cursor-pointer font-semibold text-[#0c831f] hover:underline"
                     >
-                      <RefreshCw className={`h-3 w-3 ${isResending ? "animate-spin" : ""}`} />
-                      <span>Resend code</span>
+                      Terms of Use
+                    </button>{" "}
+                    &amp;{" "}
+                    <button
+                      type="button"
+                      onClick={() => navigateAndClose("/privacy-policy")}
+                      className="cursor-pointer font-semibold text-[#0c831f] hover:underline"
+                    >
+                      Privacy Policy
                     </button>
-                  )}
+                  </p>
+                </div>
+
+                {/* Bottom benefits card */}
+                <div className="rounded-2xl border border-emerald-100/90 bg-gradient-to-r from-[#F2FBF3] to-[#F8FCF6] px-4 py-3 text-center">
+                  <p className="text-[11px] font-medium text-slate-600">
+                    Order faster &amp; easier every time with Tiding
+                  </p>
+                  <div className="mt-2 flex flex-wrap items-center justify-center gap-2">
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-800 shadow-2xs ring-1 ring-emerald-900/5">
+                      <Zap className="h-3 w-3 text-[#0c831f]" />
+                      10-min delivery
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[10px] font-semibold text-slate-800 shadow-2xs ring-1 ring-emerald-900/5">
+                      <Sparkles className="h-3 w-3 text-amber-500" />
+                      ₹100 welcome bonus
+                    </span>
+                  </div>
                 </div>
               </div>
-
-              {/* Verify */}
-              <Button
-                type="submit"
-                disabled={otpDigits.join("").length !== 6 || isLoading}
-                className="h-12 w-full cursor-pointer rounded-2xl bg-[#0c831f] text-sm font-semibold text-white shadow-md shadow-[#0c831f]/20 transition-all hover:bg-[#0a6f1a] active:scale-[0.99] disabled:opacity-50 disabled:shadow-none"
+            ) : (
+              /* ---------------------- OTP VERIFICATION STEP ---------------------- */
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  executeVerifyOtp();
+                }}
+                className="tiding-step mt-4 flex flex-1 flex-col justify-between space-y-5"
               >
-                {isLoading ? (
-                  <span className="flex items-center gap-2">
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Verifying...
-                  </span>
-                ) : (
-                  <span className="flex items-center gap-2">
-                    Verify & continue
-                    <CheckCircle className="h-4 w-4" />
-                  </span>
-                )}
-              </Button>
+                <div className="space-y-4">
+                  <div className="text-center">
+                    <h3 className="text-xl font-extrabold tracking-tight text-slate-900">
+                      Enter verification <span className="text-[#0c831f]">code</span>
+                    </h3>
+                    <p className="mt-1 text-xs text-slate-500">
+                      We sent a 6-digit OTP to your email
+                    </p>
+                  </div>
 
-              <div className="flex items-center justify-center gap-1.5 text-xs font-normal text-[var(--text-muted)]">
-                <Lock className="h-3 w-3 text-[#0c831f]" />
-                <span>This code is valid for 5 minutes</span>
-              </div>
-            </form>
-          )}
-        </div>
+                  {/* Masked email pill */}
+                  <div className="flex items-center justify-between rounded-xl border border-slate-200/90 bg-slate-50/80 px-3.5 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0c831f]/10 text-[#0c831f]">
+                        <Mail className="h-4 w-4" />
+                      </div>
+                      <p className="truncate text-xs font-semibold text-slate-800">
+                        {maskEmail(email.trim().toLowerCase())}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStep("input");
+                        setOtpDigits(EMPTY_OTP);
+                      }}
+                      className="ml-2 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[#0c831f] transition-colors hover:bg-[#0c831f]/10"
+                    >
+                      <Edit2 className="h-3 w-3" />
+                      <span>Change</span>
+                    </button>
+                  </div>
 
-        {/* ============================ FOOTER ============================ */}
-        <div className="flex shrink-0 items-center justify-between border-t border-[var(--border)] bg-[var(--surface)] px-6 py-3 sm:px-8">
-          <p className="flex items-center gap-1.5 text-[11px] font-normal text-[var(--text-muted)]">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#0c831f]" />
-            <span>256-bit SSL secured authentication</span>
-          </p>
-          <DrawerClose asChild>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-8 cursor-pointer rounded-lg px-3 text-xs font-normal text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-            >
-              Dismiss
-            </Button>
-          </DrawerClose>
+                  {/* 6-digit OTP inputs */}
+                  <div className="space-y-2.5">
+                    <div
+                      className={`flex items-center justify-between gap-1.5 sm:gap-2 ${hasError ? "tiding-shake" : ""
+                        }`}
+                    >
+                      {otpDigits.map((digit, index) => (
+                        <input
+                          key={index}
+                          ref={(el) => {
+                            inputRefs.current[index] = el;
+                          }}
+                          type="text"
+                          inputMode="numeric"
+                          autoComplete={index === 0 ? "one-time-code" : "off"}
+                          pattern="[0-9]*"
+                          maxLength={1}
+                          value={digit}
+                          onChange={(e) => handleOtpChange(index, e.target.value)}
+                          onKeyDown={(e) => handleOtpKeyDown(index, e)}
+                          onPaste={(e) => {
+                            e.preventDefault();
+                            applyOtpPaste(e.clipboardData.getData("text"));
+                          }}
+                          className={`h-12 w-full max-w-[48px] select-none rounded-xl border text-center text-lg font-bold tabular-nums outline-none transition-all duration-150 ${hasError
+                              ? "border-rose-400 bg-rose-50 text-rose-600"
+                              : digit
+                                ? "border-[#0c831f] bg-[#0c831f]/[0.06] text-slate-900 ring-2 ring-[#0c831f]/15"
+                                : "border-slate-200 bg-slate-50/70 text-slate-900 hover:border-slate-300 focus:border-[#0c831f] focus:bg-white focus:ring-2 focus:ring-[#0c831f]/15"
+                            }`}
+                          disabled={isLoading}
+                          aria-label={`Digit ${index + 1}`}
+                        />
+                      ))}
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1">
+                      <span className="text-[11px] text-slate-500">
+                        Didn&apos;t receive the code?
+                      </span>
+                      {cooldown > 0 ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium tabular-nums text-slate-600">
+                          <Clock className="h-3 w-3 text-[#0c831f]" />
+                          Resend in {cooldown}s
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={handleResendOtp}
+                          disabled={isResending || isLoading}
+                          className="inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-[#0c831f] transition-colors hover:bg-[#0c831f]/10 disabled:opacity-50"
+                        >
+                          <RefreshCw className={`h-3 w-3 ${isResending ? "animate-spin" : ""}`} />
+                          <span>Resend code</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  <Button
+                    type="submit"
+                    disabled={otpDigits.join("").length !== 6 || isLoading}
+                    className="h-11 w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#0c831f] to-[#15992a] text-sm font-semibold text-white shadow-lg shadow-[#0c831f]/25 transition-all hover:from-[#0a6f1a] hover:to-[#0c831f] active:scale-[0.99] disabled:from-slate-200 disabled:to-slate-200 disabled:text-slate-500 disabled:opacity-100 disabled:shadow-none"
+                  >
+                    {isLoading ? (
+                      <span className="flex items-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Verifying...
+                      </span>
+                    ) : (
+                      <span className="flex items-center gap-2">
+                        Verify &amp; Continue
+                        <CheckCircle className="h-4 w-4" />
+                      </span>
+                    )}
+                  </Button>
+
+                  <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500">
+                    <Lock className="h-3 w-3 text-[#0c831f]" />
+                    <span>Code valid for 5 minutes • 256-bit SSL secured</span>
+                  </div>
+                </div>
+              </form>
+            )}
+          </div>
         </div>
-      </DrawerContent>
-    </Drawer>
+      </DialogContent>
+    </Dialog>
   );
 }

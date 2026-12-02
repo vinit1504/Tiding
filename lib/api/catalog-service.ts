@@ -4,7 +4,9 @@ import {
   CatalogSubcategory,
   CatalogBrand,
   CatalogProduct,
+  PublicVariantDetail,
 } from "@/types/catalog";
+import { API_ENDPOINTS } from "@/lib/constants/api-endpoints";
 
 export interface GetCategoriesParams {
   page?: number;
@@ -586,6 +588,44 @@ class CatalogService {
         } catch {}
       }
       return match;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Fetch public variant details by variant ID
+   * GET /api/v1/catalog/variants/:variantId
+   */
+  async getVariantById(variantId: string): Promise<PublicVariantDetail | null> {
+    if (!variantId || !isUuid(variantId)) return null;
+
+    try {
+      const res = await apiClient.get<PublicVariantDetail | { data: PublicVariantDetail } | null>(
+        API_ENDPOINTS.CATALOG.VARIANT_DETAIL(encodeURIComponent(variantId)),
+        null
+      );
+
+      const raw: any =
+        res && typeof res === "object" && "data" in res && (res as any).data
+          ? (res as any).data
+          : res;
+
+      if (!raw || !raw.id) return null;
+
+      const sortedImages = Array.isArray(raw.images)
+        ? [...raw.images].sort(
+            (a, b) =>
+              (b?.is_primary ? 1 : 0) - (a?.is_primary ? 1 : 0) ||
+              (Number(a?.display_order ?? 0) - Number(b?.display_order ?? 0))
+          )
+        : [];
+
+      return {
+        ...raw,
+        attributes: Array.isArray(raw.attributes) ? raw.attributes : [],
+        images: sortedImages,
+      } as PublicVariantDetail;
     } catch {
       return null;
     }

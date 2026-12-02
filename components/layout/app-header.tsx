@@ -93,16 +93,22 @@ export function AppHeader() {
 
   // Compute clean, readable display address
   const displayAddress = useMemo(() => {
-    // 1. Primary: Show the user's actively selected delivery location
+    // 1. Primary: Show the user's actively selected delivery location / store & pincode
     if (location) {
       if (location.houseNo && location.society && location.houseNo.toLowerCase().trim() !== location.society.toLowerCase().trim()) {
         return `${location.houseNo}, ${location.society}`;
       }
       if (location.society) {
-        return `${location.society}${location.city ? `, ${location.city}` : ""}`;
+        return `${location.society}${location.city ? `, ${location.city}` : ""}${location.pincode ? ` (${location.pincode})` : ""}`;
+      }
+      if (location.darkStoreName && location.pincode) {
+        return `${location.darkStoreName} · ${location.pincode}`;
       }
       if (location.area) {
-        return `${location.area}${location.city ? `, ${location.city}` : ""}`;
+        return `${location.area}${location.city ? `, ${location.city}` : ""}${location.pincode && !location.area.includes(location.pincode) ? ` · ${location.pincode}` : ""}`;
+      }
+      if (location.pincode) {
+        return `${location.city ? `${location.city} · ` : ""}PIN ${location.pincode}`;
       }
       if (location.formattedAddress) {
         return location.formattedAddress;
@@ -119,7 +125,7 @@ export function AppHeader() {
       return parts.join(", ") || "My Address";
     }
 
-    return "Select delivery location";
+    return "Select pincode & store";
   }, [location, defaultAddress]);
 
   const { logout } = useAuth();
@@ -194,9 +200,9 @@ export function AppHeader() {
                     : "Unavailable"}
                 </span>
 
-                {(!hasUserSetLocation && !(location as any)?.isConfirmed) && (
+                {(!hasUserSetLocation && !(location as any)?.isConfirmed && !location.darkStoreId) && (
                   <span className="text-[9px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full font-semibold leading-tight">
-                    Unconfirmed
+                    Select PIN
                   </span>
                 )}
 

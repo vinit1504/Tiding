@@ -40,28 +40,62 @@ export interface CatalogBrand {
 
 export interface ProductImageItem {
   id?: string;
+  product_id?: string;
+  variant_id?: string;
   image_url: string;
   image_public_id?: string;
-  alt_text?: string;
+  alt_text?: string | null;
   is_primary?: boolean;
   display_order?: number;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface VariantAttributeItem {
+  attribute_id?: string;
+  attribute_name: string;
+  attribute_code?: string;
+  value_id?: string;
+  value: string;
+  display_value?: string;
+}
+
+export interface PublicVariantDetail {
+  id: string;
+  product_id: string;
+  sku: string;
+  barcode?: string | null;
+  variant_name: string;
+  slug?: string;
+  mrp: string | number;
+  selling_price: string | number;
+  weight_in_grams?: number | null;
+  is_default?: boolean;
+  status?: "ACTIVE" | "INACTIVE" | "ARCHIVED" | string;
+  created_at?: string;
+  updated_at?: string;
+  deleted_at?: string | null;
+  attributes?: VariantAttributeItem[];
+  images?: ProductImageItem[];
 }
 
 export interface ProductVariantItem {
   id: string;
   product_id?: string;
   sku: string;
-  barcode?: string;
+  barcode?: string | null;
   variant_name: string;
   slug?: string;
   mrp: number;
   selling_price: number;
   cost_price?: number;
-  weight_in_grams?: number;
+  weight_in_grams?: number | null;
   unit?: string;
   is_default?: boolean;
   status?: "ACTIVE" | "INACTIVE" | "ARCHIVED";
   image_url?: string;
+  images?: ProductImageItem[];
+  attributes?: VariantAttributeItem[];
   stock_quantity?: number;
   is_available?: boolean;
 }

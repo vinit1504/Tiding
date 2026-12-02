@@ -10,6 +10,7 @@ export type LocationSource =
   | "manual_map_selection"
   | "ip_location"
   | "place_search"
+  | "pincode_search"
   | "saved_address";
 
 export interface BrowserGeolocationResult {
@@ -162,6 +163,7 @@ export interface DeliveryLocation {
   state: string;
   country?: string;
   pincode: string;
+  pincodeId?: string;
   postalCode?: string;
   coordinates?: GeoCoordinates;
   accuracy?: number;
@@ -170,6 +172,8 @@ export interface DeliveryLocation {
   isServiceable: boolean;
   darkStoreId?: string;
   darkStoreName?: string;
+  storeCode?: string;
+  storeType?: string;
   storeDistanceKm?: number;
   storeAddress?: string;
   addressType?: string;
@@ -223,8 +227,14 @@ export interface CityItem {
 
 export interface PincodeItem {
   id: string;
-  city_id: string;
+  city_id?: string;
   code: string;
+  pincode?: string;
+  city_name?: string;
+  state_name?: string;
+  area_name?: string;
+  city?: { id?: string; name?: string; state?: { id?: string; name?: string } };
+  state?: { id?: string; name?: string };
   is_active?: boolean;
 }
 

@@ -7,10 +7,11 @@ import { CouponQueryFilter } from "@/types/coupon";
 import { getStoredAccessToken } from "@/lib/auth/token-storage";
 import { useCurrentUserId } from "@/hooks/use-auth";
 
-export function useCouponsQuery(params?: CouponQueryFilter) {
+export function useCouponsQuery(params?: CouponQueryFilter, enabled = true) {
   return useQuery({
     queryKey: QUERY_KEYS.COUPONS.LIST(params as Record<string, unknown>),
     queryFn: () => couponService.listActiveCoupons(params),
+    enabled,
     staleTime: 1000 * 60 * 2, // 2 minutes
   });
 }
@@ -28,7 +29,10 @@ export function useCouponEligibilityQuery(couponId?: string) {
   });
 }
 
-export function useMyCouponUsagesQuery(params?: { page?: number; limit?: number }) {
+export function useMyCouponUsagesQuery(
+  params?: { page?: number; limit?: number },
+  enabled = true
+) {
   const userId = useCurrentUserId();
   const token = typeof window !== "undefined" ? getStoredAccessToken() : null;
   const isAuthed = !!token && token !== "token_vinit_default" && !!userId;
@@ -36,7 +40,7 @@ export function useMyCouponUsagesQuery(params?: { page?: number; limit?: number 
   return useQuery({
     queryKey: QUERY_KEYS.COUPONS.USAGES(userId, params),
     queryFn: () => couponService.getMyCouponUsages(params),
-    enabled: isAuthed,
+    enabled: isAuthed && enabled,
     staleTime: 1000 * 60,
   });
 }

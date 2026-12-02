@@ -137,7 +137,7 @@ class LocationService {
 
   /**
    * 4. GET /api/v1/location/pincodes
-   * List pincodes linked to city
+   * List or search pincodes (supports ?search=380009, ?city_id=..., ?is_active=...)
    */
   async getPincodes(params?: {
     city_id?: string;
@@ -158,13 +158,24 @@ class LocationService {
       const json: any = await apiClient.get(endpoint, []);
       if (!json) return [];
 
-      if (Array.isArray(json)) return json;
-      if (json?.data) {
-        if (Array.isArray(json.data)) return json.data;
-        if (Array.isArray(json.data.pincodes)) return json.data.pincodes;
+      let rawList: any[] = [];
+      if (Array.isArray(json)) rawList = json;
+      else if (json?.data) {
+        if (Array.isArray(json.data)) rawList = json.data;
+        else if (Array.isArray(json.data.pincodes)) rawList = json.data.pincodes;
+        else if (Array.isArray(json.data.items)) rawList = json.data.items;
+      } else if (Array.isArray(json?.pincodes)) {
+        rawList = json.pincodes;
+      } else if (Array.isArray(json?.items)) {
+        rawList = json.items;
       }
-      if (Array.isArray(json?.pincodes)) return json.pincodes;
-      return [];
+
+      return rawList.map((item: any) => ({
+        ...item,
+        code: String(item.code || item.pincode || item.postal_code || ""),
+        city_name: item.city_name || item.city?.name,
+        state_name: item.state_name || item.state?.name || item.city?.state?.name,
+      }));
     } catch {
       return [];
     }
@@ -235,18 +246,27 @@ class LocationService {
 
   /**
    * 8. POST /api/v1/location/resolve-store
-   * Resolve Store by Area ID using bearer authentication
+   * Resolve Store by area_id, pincode_id, or pincode (with fallback to /stores/resolve-delivery)
    */
-  async resolveStoreByArea(areaId: string): Promise<StoreResolutionResult | null> {
+  async resolveStore(params: {
+    area_id?: string;
+    pincode_id?: string;
+    pincode?: string;
+  }): Promise<StoreResolutionResult | null> {
+    const payload: Record<string, string> = {};
+    if (params.area_id) payload.area_id = params.area_id;
+    if (params.pincode_id) payload.pincode_id = params.pincode_id;
+    if (params.pincode) payload.pincode = params.pincode.trim();
+
+    if (Object.keys(payload).length === 0) return null;
+
     try {
-      // Primary: POST /api/v1/location/resolve-store
       let json: any = null;
       try {
-        json = await apiClient.post(API_ENDPOINTS.LOCATION.RESOLVE_STORE, { area_id: areaId });
+        json = await apiClient.post(API_ENDPOINTS.LOCATION.RESOLVE_STORE, payload);
       } catch (err: any) {
-        // Fallback: POST /api/v1/stores/resolve-delivery if primary fails/404s
-        if (err?.status === 404) {
-          json = await apiClient.post("/stores/resolve-delivery", { area_id: areaId }, null);
+        if (err?.status === 404 || err?.status === 401 || err?.status === 403) {
+          json = await apiClient.post(API_ENDPOINTS.STORES.RESOLVE_DELIVERY, payload, null);
         }
       }
 
@@ -262,9 +282,9 @@ class LocationService {
 
       const deliveryEtaMinutes = Number(
         data.delivery?.delivery_time_minutes ||
-        data.deliveryEtaMinutes ||
-        data.delivery_eta_minutes ||
-        (isServiceable ? 10 : 0)
+          data.deliveryEtaMinutes ||
+          data.delivery_eta_minutes ||
+          (isServiceable ? 10 : 0)
       );
 
       return {
@@ -279,6 +299,13 @@ class LocationService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Convenience wrapper: Resolve Store by Area ID
+   */
+  async resolveStoreByArea(areaId: string): Promise<StoreResolutionResult | null> {
+    return this.resolveStore({ area_id: areaId });
   }
 
   /**

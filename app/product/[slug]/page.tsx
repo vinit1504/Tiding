@@ -189,11 +189,18 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
     attributes: selected?.attributes ?? [],
   } as unknown as Product;
 
-  // Similar products
-  const categoryProducts = await catalogService.getProducts({
-    category_id: isUuid(categoryId) ? categoryId : undefined,
-    limit: 10,
-  });
+  // Fetch public variant details & similar products in parallel
+  const activeVariantId = variantParam || selected?.id;
+  const [initialVariantDetail, categoryProducts] = await Promise.all([
+    activeVariantId && isUuid(activeVariantId)
+      ? catalogService.getVariantById(activeVariantId)
+      : Promise.resolve(null),
+    catalogService.getProducts({
+      category_id: isUuid(categoryId) ? categoryId : undefined,
+      storeId: isUuid(storeId) ? storeId : undefined,
+      limit: 10,
+    }),
+  ]);
 
   const relatedProducts: Product[] = (categoryProducts ?? [])
     .filter((p: any) => p.id !== product.id)
@@ -234,6 +241,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
       <ProductDetailView
         product={product}
         initialVariantId={variantParam || selected?.id}
+        initialVariantDetail={initialVariantDetail}
         relatedProducts={relatedProducts}
       />
     </>
