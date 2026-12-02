@@ -26,6 +26,11 @@ export function useMeQuery() {
           token: token || prev.token,
           isAuthenticated: true,
         }));
+        if (typeof window !== "undefined") {
+          try {
+            localStorage.setItem("tiding_user", JSON.stringify(user));
+          } catch {}
+        }
       }
       return user;
     },

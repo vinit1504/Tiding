@@ -41,14 +41,16 @@ interface CouponSheetProps {
 
 export function CouponSheet({ open, onOpenChange }: CouponSheetProps) {
   const { items, bill, appliedCoupon, applyCoupon, removeCoupon } = useCart();
-  const { data: couponsData, isLoading: isLoadingCoupons } = useCouponsQuery();
-  const { data: usagesData, isLoading: isLoadingUsages } =
-    useMyCouponUsagesQuery();
-  const validateMutation = useValidateCouponMutation();
-
   const [activeTab, setActiveTab] = useState<"available" | "history">(
     "available",
   );
+  const { data: couponsData, isLoading: isLoadingCoupons } = useCouponsQuery(
+    undefined,
+    open
+  );
+  const { data: usagesData, isLoading: isLoadingUsages } =
+    useMyCouponUsagesQuery(undefined, open && activeTab === "history");
+  const validateMutation = useValidateCouponMutation();
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
   const [validatingCode, setValidatingCode] = useState<string | null>(null);
   const [manualCodeInput, setManualCodeInput] = useState("");

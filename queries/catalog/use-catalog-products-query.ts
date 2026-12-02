@@ -5,7 +5,10 @@ import { CatalogProduct } from "@/types/catalog";
 import { useAtomValue } from "jotai";
 import { deliveryLocationAtom } from "@/stores";
 
-export function useCatalogProductsQuery(params?: GetCatalogProductsParams) {
+export function useCatalogProductsQuery(
+  params?: GetCatalogProductsParams,
+  options?: { enabled?: boolean }
+) {
   const location = useAtomValue(deliveryLocationAtom);
   const storeId = location.darkStoreId;
 
@@ -20,6 +23,7 @@ export function useCatalogProductsQuery(params?: GetCatalogProductsParams) {
     queryFn: async () => {
       return catalogService.getProducts(mergedParams);
     },
+    enabled: options?.enabled ?? true,
     staleTime: 1000 * 60 * 2, // 2 minutes
   });
 }
@@ -28,7 +32,10 @@ export function useCatalogProductsQuery(params?: GetCatalogProductsParams) {
  * Infinite scroll query for catalog products with 50 items per page default.
  * Automatically fetches the next page when fetchNextPage() is triggered on scroll.
  */
-export function useInfiniteCatalogProductsQuery(params?: Omit<GetCatalogProductsParams, "page">) {
+export function useInfiniteCatalogProductsQuery(
+  params?: Omit<GetCatalogProductsParams, "page">,
+  options?: { enabled?: boolean }
+) {
   const location = useAtomValue(deliveryLocationAtom);
   const storeId = location.darkStoreId;
   const limit = params?.limit || 50;
@@ -51,6 +58,7 @@ export function useInfiniteCatalogProductsQuery(params?: Omit<GetCatalogProducts
         limit,
       });
     },
+    enabled: options?.enabled ?? true,
     initialPageParam: 1,
     getNextPageParam: (lastPage, allPages) => {
       const pagination = lastPage?.meta?.pagination;

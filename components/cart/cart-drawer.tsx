@@ -85,7 +85,10 @@ export function CartDrawer() {
   >(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  const { data: couponsData } = useCouponsQuery();
+  const { data: couponsData } = useCouponsQuery(
+    undefined,
+    isOpen || isCouponSheetOpen || Boolean(appliedCoupon)
+  );
   const coupons = couponsData?.coupons || [];
 
   // Sync loaded coupons with global atom

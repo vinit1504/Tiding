@@ -140,7 +140,10 @@ export function CategoryPlpView({
       ? location.darkStoreId
       : "b226dc17-f384-4068-8c64-cbebad3c91df";
 
-  const { data: inventoryData } = useStoreInventoryQuery(storeId);
+  const { data: inventoryData } = useStoreInventoryQuery(storeId, { page: 1, limit: 100 });
+
+  // Wait until category UUID and initial subcategories resolve so we don't fire duplicate un-filtered + subcategory-filtered product calls
+  const canFetchProducts = Boolean(categoryUuid) && !isSubcategoriesLoading;
 
   // 4. Fetch products with default 50 items and auto-scroll pagination
   const {
@@ -149,15 +152,18 @@ export function CategoryPlpView({
     hasNextPage,
     isFetchingNextPage,
     fetchNextPage,
-  } = useInfiniteCatalogProductsQuery({
-    categoryId: categoryUuid,
-    category_id: categoryUuid,
-    subcategoryId: subcategoryUuid,
-    subcategory_id: subcategoryUuid,
-    storeId: storeId,
-    store_id: storeId,
-    limit: 50,
-  });
+  } = useInfiniteCatalogProductsQuery(
+    {
+      categoryId: categoryUuid,
+      category_id: categoryUuid,
+      subcategoryId: subcategoryUuid,
+      subcategory_id: subcategoryUuid,
+      storeId: storeId,
+      store_id: storeId,
+      limit: 50,
+    },
+    { enabled: canFetchProducts }
+  );
 
   const rawProducts = useMemo(() => {
     if (!infiniteProductsData?.pages) return [];
@@ -169,12 +175,21 @@ export function CategoryPlpView({
     if (!rawProducts || !Array.isArray(rawProducts)) return [];
 
     return rawProducts.map((p) => {
+      const defaultVarId = p.default_variant?.id || p.variants?.[0]?.id;
       const invMatch = inventoryData?.find(
-        (inv) => inv.product_variant_id === p.id || inv.product_variant_id === p.slug
+        (inv) =>
+          (defaultVarId && inv.product_variant_id === defaultVarId) ||
+          inv.product_variant_id === p.id ||
+          inv.product_variant_id === p.slug ||
+          p.variants?.some((v: any) => v.id === inv.product_variant_id)
       );
 
-      const effectiveStock = invMatch ? invMatch.stock_quantity : (p.stock || 20);
-      const effectiveAvailability = invMatch ? invMatch.is_available : (p.isAvailable ?? true);
+      const effectiveStock = invMatch
+        ? Math.max(0, Number(invMatch.stock_quantity ?? 0) - Number(invMatch.reserved_quantity ?? 0))
+        : (p.stock ?? 20);
+      const effectiveAvailability = invMatch
+        ? invMatch.is_available !== false && effectiveStock > 0
+        : (p.isAvailable ?? true);
 
       const price = Number(p.price || 0);
       const mrp = Number(p.mrp || price);
@@ -358,7 +373,7 @@ export function CategoryPlpView({
           subcategories={subcategories}
           selectedSubcategoryId={activeSubcategory?.slug || activeSubcategory?.id}
           onSelectSubcategory={handleSelectSubcategory}
-          isLoading={isSubcategoriesLoading || !categoryUuid || subcategories.length === 0}
+          isLoading={isSubcategoriesLoading || !categoryUuid}
           hasNextPage={hasSubcategoriesNextPage}
           isFetchingNextPage={isFetchingSubcategoriesNextPage}
           onLoadMore={fetchNextSubcategoriesPage}

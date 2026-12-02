@@ -72,6 +72,26 @@ export function usePincodesQuery(cityId?: string) {
 }
 
 /**
+ * 4b. Search Pincodes by query string
+ * GET /api/v1/location/pincodes?search=...
+ */
+export function useSearchPincodesQuery(search: string) {
+  const cleanSearch = search.trim();
+  return useQuery<PincodeItem[]>({
+    queryKey: QUERY_KEYS.LOCATION.PINCODE_SEARCH(cleanSearch),
+    queryFn: () =>
+      locationService.getPincodes({
+        search: cleanSearch,
+        page: 1,
+        limit: 15,
+        is_active: true,
+      }),
+    enabled: cleanSearch.length >= 2,
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+/**
  * 5. Fetch Areas by City ID and/or Pincode ID
  * GET /api/v1/location/areas?city_id=...&pincode_id=...&page=1&limit=200
  */

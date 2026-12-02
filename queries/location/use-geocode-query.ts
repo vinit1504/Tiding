@@ -14,24 +14,32 @@ export interface ResolvedStoreData {
 }
 
 /**
- * Resolves delivery store by GPS coordinates using:
+ * Resolves delivery store by pincode, pincode_id, area_id, or GPS coordinates using:
  * POST /api/v1/stores/resolve-delivery
- * Body: { latitude: number, longitude: number }
+ * Body: { pincode?: string, pincode_id?: string, area_id?: string, latitude?: number, longitude?: number }
  */
 export type ResolveDeliveryInput =
   | GeoCoordinates
-  | { area_id?: string; latitude?: number; longitude?: number; coords?: GeoCoordinates };
+  | {
+      pincode?: string;
+      pincode_id?: string;
+      area_id?: string;
+      latitude?: number;
+      longitude?: number;
+      coords?: GeoCoordinates;
+    };
 
 /**
- * Resolves delivery store by area_id or GPS coordinates using:
+ * Resolves delivery store by pincode, pincode_id, area_id, or GPS coordinates using:
  * POST /api/v1/stores/resolve-delivery
- * Body: { area_id?: string, latitude?: number, longitude?: number }
  */
 export async function resolveDeliveryStoreApi(
   input: ResolveDeliveryInput
 ): Promise<ResolvedStoreData | null> {
   if (!input) return null;
 
+  const pincode = "pincode" in input ? input.pincode?.trim() : undefined;
+  const pincodeId = "pincode_id" in input ? input.pincode_id?.trim() : undefined;
   const areaId = "area_id" in input ? input.area_id : undefined;
   const latitude =
     "latitude" in input && typeof input.latitude === "number"
@@ -51,12 +59,19 @@ export async function resolveDeliveryStoreApi(
       ? (input as any).longitude
       : undefined;
 
-  if (!areaId && (typeof latitude !== "number" || typeof longitude !== "number")) {
+  if (
+    !pincode &&
+    !pincodeId &&
+    !areaId &&
+    (typeof latitude !== "number" || typeof longitude !== "number")
+  ) {
     return null;
   }
 
   try {
     const payload: Record<string, any> = {};
+    if (pincode) payload.pincode = pincode;
+    if (pincodeId) payload.pincode_id = pincodeId;
     if (areaId) payload.area_id = areaId;
     if (typeof latitude === "number" && typeof longitude === "number") {
       payload.latitude = latitude;

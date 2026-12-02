@@ -1,12 +1,28 @@
+export interface ProductVariantAttribute {
+  attribute_id?: string;
+  attribute_name: string;
+  attribute_code?: string;
+  value_id?: string;
+  value: string;
+  display_value?: string;
+}
+
 export interface ProductVariant {
   id: string;
+  product_id?: string;
   sku?: string;
+  barcode?: string | null;
   name?: string;
   variant_name?: string;
+  full_name?: string;
+  slug?: string;
   unit: string; // e.g. "500 g", "1 kg", "Pack of 2"
   price: number;
   selling_price?: number;
   mrp: number;
+  weight_in_grams?: number | null;
+  is_default?: boolean;
+  status?: string;
   discountPercentage?: number;
   stock: number;
   stock_quantity?: number;
@@ -16,7 +32,8 @@ export interface ProductVariant {
   is_in_stock?: boolean;
   is_available?: boolean;
   image_url?: string;
-  attributes?: { attribute_name: string; value: string }[];
+  images?: any[];
+  attributes?: ProductVariantAttribute[];
 }
 
 export interface Product {

@@ -20,11 +20,13 @@ import { Toaster } from "sonner";
 import { useMyCartQuery } from "@/queries/cart/use-cart-mutations";
 import { useMeQuery } from "@/queries/auth/use-me-query";
 import { useStoreDetailsQuery } from "@/queries/store/use-store-queries";
+import { useStoreInventoryQuery } from "@/queries/inventory/use-store-inventory-query";
 
 function DarkStoreSync() {
   const [location] = useAtom(deliveryLocationAtom);
   const [, setStoreHandlingFee] = useAtom(storeHandlingFeeAtom);
   const { data: storeDetails } = useStoreDetailsQuery(location?.darkStoreId);
+  useStoreInventoryQuery(location?.darkStoreId || "", { page: 1, limit: 100 });
 
   useEffect(() => {
     if (storeDetails?.settings?.handling_fee !== undefined) {
@@ -54,7 +56,6 @@ function StoreHydrator() {
   const [, setUser] = useAtom(userProfileAtom);
   const [, setSession] = useAtom(authSessionAtom);
   const [, setActiveOrder] = useAtom(activeOrderAtom);
-  const hasSyncedAuthRef = React.useRef(false);
 
   useEffect(() => {
     try {
@@ -122,26 +123,6 @@ function StoreHydrator() {
             user: null,
             token: savedToken,
             isAuthenticated: true,
-          });
-        }
-
-        // Sync live profile from /auth/me when token is present
-        if (!hasSyncedAuthRef.current) {
-          hasSyncedAuthRef.current = true;
-          import("@/lib/auth/auth-service").then(({ authService }) => {
-            authService.getMe().then((liveProfile) => {
-              if (liveProfile) {
-                setUser(liveProfile);
-                setSession({
-                  user: liveProfile,
-                  token: savedToken,
-                  isAuthenticated: true,
-                });
-                try {
-                  localStorage.setItem("tiding_user", JSON.stringify(liveProfile));
-                } catch {}
-              }
-            });
           });
         }
       } else {
