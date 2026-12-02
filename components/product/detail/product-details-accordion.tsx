@@ -49,7 +49,7 @@ export function ProductDetailsAccordion({
   unitLabel,
   isLoadingVariant = false,
 }: ProductDetailsAccordionProps) {
-  const [showMore, setShowMore] = useState(false);
+  const [showMore, setShowMore] = useState(true);
 
   const p = product as any;
 

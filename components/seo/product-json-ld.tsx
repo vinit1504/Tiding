@@ -8,7 +8,7 @@ export function ProductJsonLd({ product }: { product: Product }) {
     "@context": "https://schema.org",
     "@type": "Product",
     name: product.name,
-    image: product.image_url,
+    ...(product.image_url ? { image: product.image_url } : {}),
     description: product.description,
     sku: product.id,
     brand: {

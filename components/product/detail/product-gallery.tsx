@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Image from "next/image";
-import { ShoppingBag } from "lucide-react";
+import { Package } from "lucide-react";
 import { HangingOfferRibbon } from "./offer-ribbon";
 
 export interface ProductGalleryProps {
@@ -36,7 +36,7 @@ export function ProductGallery({
   return (
     <div className="w-full">
       {/* Main Image Frame */}
-      <div className="relative mx-auto aspect-square w-full max-w-[480px] overflow-hidden rounded-xl bg-[#f5f1ea]">
+      <div className="relative mx-auto aspect-square w-full max-w-[480px] overflow-hidden rounded-2xl border border-slate-100 bg-gradient-to-br from-slate-50 via-white to-emerald-50/40">
         {/* Hanging Offer Ribbon */}
         <HangingOfferRibbon discount={discount} />
 
@@ -48,14 +48,20 @@ export function ProductGallery({
             priority
             unoptimized={currentImage.includes("localhost")}
             sizes="(max-width: 1024px) 100vw, 480px"
-            className={`object-contain transition-opacity duration-200 ${
+            className={`object-contain p-3 transition-opacity duration-200 ${
               available ? "" : "opacity-50 grayscale"
             }`}
             onError={() => setImageError(true)}
           />
         ) : (
-          <div className="grid h-full w-full place-items-center text-slate-300">
-            <ShoppingBag className="h-20 w-20" />
+          <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-6 text-center">
+            <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-white text-slate-400 shadow-sm ring-1 ring-slate-200/70">
+              <Package className="h-9 w-9 text-[#318616]/70" />
+            </div>
+            <div className="space-y-1 max-w-xs">
+              <p className="text-sm font-bold text-slate-700 line-clamp-2">{productName}</p>
+              <p className="text-xs font-medium text-slate-400">Product image not available</p>
+            </div>
           </div>
         )}
       </div>

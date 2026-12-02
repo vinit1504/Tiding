@@ -1,4 +1,4 @@
-import React from "react";
+import React, { cache } from "react";
 import { notFound } from "next/navigation";
 import { cookies } from "next/headers";
 import { catalogService, isUuid } from "@/lib/api/catalog-service";
@@ -81,9 +81,12 @@ function mapVariant(v: any, fallbackImage?: string) {
     id: v.id,
     sku: v.sku,
     barcode: v.barcode,
+    slug: v.slug,
+    is_default: v.is_default,
+    status: v.status,
     unit,
     variant_name: unit, // clean label e.g. "250 g"
-    full_name: v.variant_name,
+    full_name: v.full_name || v.variant_name,
     price: selling,
     selling_price: selling,
     mrp: Number(v.mrp ?? selling),
@@ -98,6 +101,11 @@ function mapVariant(v: any, fallbackImage?: string) {
   };
 }
 
+const getCachedProductDetail = cache(
+  async (slug: string, storeId: string, variantParam?: string) =>
+    unwrap(await catalogService.getProductByIdOrSlug(slug, storeId, variantParam))
+);
+
 // ---------- metadata ----------
 export async function generateMetadata({ params, searchParams }: PageProps): Promise<Metadata> {
   const { slug } = await params;
@@ -105,7 +113,7 @@ export async function generateMetadata({ params, searchParams }: PageProps): Pro
   const variantParam = sParams.variantId || sParams.variant;
   const cookieStore = await cookies();
   const storeId = cookieStore.get("tiding_store_id")?.value || DEFAULT_DARK_STORE_ID;
-  const raw: any = unwrap(await catalogService.getProductByIdOrSlug(slug, storeId, variantParam));
+  const raw: any = await getCachedProductDetail(slug, storeId, variantParam);
   if (!raw) return { title: "Product Not Found" };
 
   const v = pickVariant(raw, variantParam);
@@ -132,7 +140,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
   const cookieStore = await cookies();
   const storeId = cookieStore.get("tiding_store_id")?.value || DEFAULT_DARK_STORE_ID;
 
-  const raw: any = unwrap(await catalogService.getProductByIdOrSlug(slug, storeId, variantParam));
+  const raw: any = await getCachedProductDetail(slug, storeId, variantParam);
   if (!raw) notFound();
 
   const brandName = typeof raw.brand === "string" ? raw.brand : raw.brand?.name || "Tiding";
