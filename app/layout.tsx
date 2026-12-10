@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Script from "next/script";
+import { GoogleAnalytics } from "@next/third-parties/google";
 import { Poppins } from "next/font/google";
 import "./globals.css";
 import { AppProviders } from "@/components/providers";
@@ -116,6 +117,7 @@ gtag('js', new Date());`,
           src="https://checkout.razorpay.com/v1/checkout.js"
           strategy="lazyOnload"
         />
+        <GoogleAnalytics gaId="G-DWDB74C3PQ" />
       </body>
     </html>
   );
