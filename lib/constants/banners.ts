@@ -17,7 +17,7 @@ export const STATIC_PROMO_BANNERS: CmsBanner[] = [
       "https://images.unsplash.com/photo-1610832958506-aa56368176cf?w=800&auto=format&fit=crop&q=80",
     button_text: "Shop Fresh",
     link_url: "/category/vegetables-fruits",
-    category_slug: "vegetables-fruits",
+    category_slug: "vegetables-fruit",
     placement: "HOME_HERO",
     device_target: "ALL",
     display_order: 1,
