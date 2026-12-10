@@ -59,6 +59,9 @@ export const metadata: Metadata = {
     icon: "/favicon.ico",
     apple: "/apple-icon.png",
   },
+  verification: {
+    google: "2ZgrYDejaGNcmbgcJP6MTZPcWlZjLQeyD5MnVquyFi4",
+  },
 };
 
 export default function RootLayout({
