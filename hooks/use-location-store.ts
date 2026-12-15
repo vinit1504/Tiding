@@ -1,15 +1,17 @@
 "use client";
 
 import { useCallback } from "react";
-import { useAtom } from "jotai";
+import { useAtom, useAtomValue } from "jotai";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  persistentLocationAtom,
+  activeStoreIdAtom,
   isLocatingStoreAtom,
   hasUserSetLocationAtom,
+  persistentLocationAtom,
 } from "@/stores";
 import { DeliveryLocation, GeoCoordinates } from "@/types/location";
 import { resolveDeliveryStoreApi } from "@/queries/location/use-geocode-query";
+import { useStoreContext } from "@/hooks/use-store-context";
 import { toast } from "sonner";
 
 export interface ServingStore {
@@ -27,6 +29,16 @@ export function useLocationStore() {
   const [currentLocation, setCurrentLocation] = useAtom(persistentLocationAtom);
   const [isLocating, setIsLocating] = useAtom(isLocatingStoreAtom);
   const [, setHasUserSetLocation] = useAtom(hasUserSetLocationAtom);
+  const activeStoreId = useAtomValue(activeStoreIdAtom);
+  const {
+    browsingStoreName,
+    selectedStoreId,
+    selectedStoreName,
+    locationSelected,
+    isServiceable,
+    deliveryConfirmed,
+    resolveAndSelectLocation,
+  } = useStoreContext();
 
   const selectedAddress = {
     id: currentLocation.id,
@@ -41,11 +53,15 @@ export function useLocationStore() {
   };
 
   const servingStore: ServingStore = {
-    storeId: currentLocation.darkStoreId || "2a6ba8df-637f-4939-bc17-69ad6832c050",
-    storeName: currentLocation.darkStoreName || "Express Dark Store",
-    deliveryTimeMinutes: currentLocation.deliveryEtaMinutes || 10,
+    storeId: selectedStoreId || activeStoreId || "",
+    storeName:
+      (locationSelected && isServiceable ? selectedStoreName : browsingStoreName) ||
+      currentLocation.darkStoreName ||
+      "Default Store",
+    deliveryTimeMinutes:
+      locationSelected && isServiceable ? currentLocation.deliveryEtaMinutes || 12 : 0,
     deliveryFee: 0,
-    isServiceable: currentLocation.isServiceable !== false,
+    isServiceable: locationSelected && isServiceable && deliveryConfirmed,
     storeAddress: currentLocation.storeAddress,
     distanceKm: currentLocation.storeDistanceKm,
   };
@@ -112,7 +128,18 @@ export function useLocationStore() {
         }
 
         if (!resolvedStore && params.coordinates) {
-          resolvedStore = await resolveDeliveryStoreApi(params.coordinates);
+          const resolved = await resolveAndSelectLocation({
+            latitude: params.coordinates.latitude,
+            longitude: params.coordinates.longitude,
+            location: currentLocation,
+          });
+          return {
+            ...currentLocation,
+            darkStoreId: resolved.selectedStoreId || undefined,
+            darkStoreName: resolved.selectedStoreName || undefined,
+            isServiceable: resolved.isServiceable,
+            deliveryEtaMinutes: resolved.deliveryEtaMinutes,
+          };
         }
 
         if (resolvedStore) {

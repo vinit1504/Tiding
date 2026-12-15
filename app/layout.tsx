@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Script from "next/script";
+import { GoogleAnalytics } from "@next/third-parties/google";
 import { Poppins } from "next/font/google";
 import "./globals.css";
 import { AppProviders } from "@/components/providers";
@@ -10,12 +11,11 @@ import { ActiveOrderBottomBar } from "@/components/layout/active-order-bottom-ba
 import { LocationModal } from "@/components/location/location-modal";
 import { CartDrawer } from "@/components/cart/cart-drawer";
 import { AuthDrawer } from "@/components/auth/auth-drawer";
-import { WebsiteJsonLd } from "@/components/seo/website-json-ld";
 import { SITE_CONFIG } from "@/lib/constants/site-config";
 
 const poppins = Poppins({
   subsets: ["latin"],
-  weight: ["300", "400", "500", "600", "700", "800", "900"],
+  weight: ["400", "500", "600", "700", "800"],
   variable: "--font-poppins",
   display: "swap",
 });
@@ -45,19 +45,14 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "en_IN",
-    url: SITE_CONFIG.url,
-    title: `${SITE_CONFIG.name} - Instant Grocery Delivery`,
+    title: `${SITE_CONFIG.name} - ${SITE_CONFIG.tagline}`,
     description: SITE_CONFIG.description,
     siteName: SITE_CONFIG.name,
   },
   twitter: {
     card: "summary_large_image",
-    title: `${SITE_CONFIG.name} - Instant Grocery Delivery`,
+    title: `${SITE_CONFIG.name} - ${SITE_CONFIG.tagline}`,
     description: SITE_CONFIG.description,
-  },
-  icons: {
-    icon: "/favicon.ico",
-    apple: "/apple-icon.png",
   },
   verification: {
     google: "2ZgrYDejaGNcmbgcJP6MTZPcWlZjLQeyD5MnVquyFi4",
@@ -83,13 +78,6 @@ function gtag(){dataLayer.push(arguments);}
 gtag('js', new Date());`,
           }}
         />
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800;900&display=swap"
-          rel="stylesheet"
-        />
-        <WebsiteJsonLd />
       </head>
       <body
         suppressHydrationWarning
@@ -116,6 +104,7 @@ gtag('js', new Date());`,
           src="https://checkout.razorpay.com/v1/checkout.js"
           strategy="lazyOnload"
         />
+        <GoogleAnalytics gaId="G-DWDB74C3PQ" />
       </body>
     </html>
   );

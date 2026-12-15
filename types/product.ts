@@ -59,8 +59,8 @@ export interface Product {
   is_in_stock?: boolean;
   isOrganic?: boolean;
   deliveryEtaMinutes: number;
-  rating: number;
-  ratingCount: number;
+  rating?: number;
+  ratingCount?: number;
   variants?: ProductVariant[];
   default_variant?: ProductVariant;
   selected_variant?: ProductVariant;

@@ -130,6 +130,7 @@ export const API_ENDPOINTS = {
     SHARE: (wishlistId: string) => `/wishlist/${wishlistId}/share`,
     SHARE_PUBLIC: (shareToken: string) => `/wishlist/share/${shareToken}`,
     MOVE_ALL_TO_CART: (wishlistId: string) => `/wishlist/${wishlistId}/move-all-to-cart`,
+    SYNC: "/wishlist/sync",
     ITEMS: "/wishlist/items",
     ITEM: (itemId: string) => `/wishlist/items/${itemId}`,
     ITEM_TO_CART: (itemId: string) => `/wishlist/items/${itemId}/cart`,
@@ -156,6 +157,10 @@ export const API_ENDPOINTS = {
   },
   CMS: {
     BANNERS: "/cms/banners",
+  },
+  STORE: {
+    INITIAL_CONTEXT: "/store/initial-context",
+    RESOLVE_LOCATION: "/store/resolve-location",
   },
   STORES: {
     LIST: "/stores",

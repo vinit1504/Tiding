@@ -7,6 +7,7 @@ import { ArrowRight, Zap } from "lucide-react";
 import { TIDING_HOME_CATEGORIES } from "@/lib/constants/categories";
 import { useCategoriesQuery } from "@/queries/catalog";
 import { getCategoryFallbackMeta, sanitizeImageUrl } from "@/lib/utils/image-fallback";
+import type { CatalogCategory } from "@/types/catalog";
 
 interface CategoryGridItem {
   id: string;
@@ -74,9 +75,10 @@ function CategoryTile({
         {shouldShowImage ? (
           <Image
             src={cleanImage}
-            alt={item.name}
+            alt={`${item.name} - shop fresh groceries on Tiding`}
             fill
-            priority={priority}
+            loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : "auto"}
             sizes="(max-width: 640px) 25vw, (max-width: 1024px) 12vw, 10vw"
             className="relative object-contain p-1 sm:p-1.5 transition-transform duration-300 ease-out group-hover:scale-110"
             onError={() => setHasError(true)}
@@ -107,8 +109,14 @@ function CategorySkeleton() {
   );
 }
 
-export function TidingCategoryGrid() {
-  const { data: apiCategories, isLoading } = useCategoriesQuery();
+export function TidingCategoryGrid({
+  initialCategories,
+}: {
+  initialCategories?: CatalogCategory[];
+}) {
+  const { data: queryCategories, isLoading } = useCategoriesQuery();
+  const apiCategories =
+    queryCategories && queryCategories.length > 0 ? queryCategories : initialCategories;
 
   const categoriesList = React.useMemo<CategoryGridItem[]>(() => {
     if (apiCategories && apiCategories.length > 0) {

@@ -17,8 +17,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toast } from "sonner";
 import {
-  deliveryLocationAtom,
-  hasUserSetLocationAtom,
   isLocationModalOpenAtom,
   isCartDrawerOpenAtom,
   isAuthDrawerOpenAtom,
@@ -38,6 +36,7 @@ import {
 import { useCustomerAddressesQuery } from "@/queries";
 import { useWishlist } from "@/hooks/use-wishlist";
 import { useAuth } from "@/hooks/use-auth";
+import { useStoreContext } from "@/hooks/use-store-context";
 
 const SEARCH_PLACEHOLDERS = [
   "Search 'farm fresh tomatoes'...",
@@ -51,8 +50,13 @@ const SEARCH_PLACEHOLDERS = [
 
 export function AppHeader() {
   const router = useRouter();
-  const location = useAtomValue(deliveryLocationAtom);
-  const hasUserSetLocation = useAtomValue(hasUserSetLocationAtom);
+  const {
+    selectedLocation: location,
+    locationSelected,
+    isServiceable,
+    deliveryConfirmed,
+    storeResolutionLoading,
+  } = useStoreContext();
   const [, setIsLocationModalOpen] = useAtom(isLocationModalOpenAtom);
   const [, setIsCartDrawerOpen] = useAtom(isCartDrawerOpenAtom);
   const [, setIsAuthDrawerOpen] = useAtom(isAuthDrawerOpenAtom);
@@ -91,21 +95,36 @@ export function AppHeader() {
     return savedAddresses.find((a) => a.is_default) || savedAddresses[0];
   }, [isAuthenticated, savedAddresses]);
 
-  // Compute clean, readable display address
+  // Compute clean, readable display address ONLY after location selection
   const displayAddress = useMemo(() => {
-    // 1. Primary: Show the user's actively selected delivery location / store & pincode
+    if (!mounted || !locationSelected) {
+      return "Delivery availability is not confirmed yet.";
+    }
+
+    if (storeResolutionLoading) {
+      return "Checking delivery availability...";
+    }
+
+    if (!isServiceable) {
+      return "Sorry, delivery is not available at this location.";
+    }
+
     if (location) {
-      if (location.houseNo && location.society && location.houseNo.toLowerCase().trim() !== location.society.toLowerCase().trim()) {
+      if (
+        location.houseNo &&
+        location.society &&
+        location.houseNo.toLowerCase().trim() !== location.society.toLowerCase().trim()
+      ) {
         return `${location.houseNo}, ${location.society}`;
       }
       if (location.society) {
         return `${location.society}${location.city ? `, ${location.city}` : ""}${location.pincode ? ` (${location.pincode})` : ""}`;
       }
-      if (location.darkStoreName && location.pincode) {
-        return `${location.darkStoreName} · ${location.pincode}`;
+      if (location.area && location.city) {
+        return `${location.area}, ${location.city}${location.pincode ? ` · ${location.pincode}` : ""}`;
       }
       if (location.area) {
-        return `${location.area}${location.city ? `, ${location.city}` : ""}${location.pincode && !location.area.includes(location.pincode) ? ` · ${location.pincode}` : ""}`;
+        return `${location.area}${location.pincode && !location.area.includes(location.pincode) ? ` · ${location.pincode}` : ""}`;
       }
       if (location.pincode) {
         return `${location.city ? `${location.city} · ` : ""}PIN ${location.pincode}`;
@@ -115,18 +134,17 @@ export function AppHeader() {
       }
     }
 
-    // 2. Fallback: Show user's default saved address
     if (defaultAddress) {
       const parts = [
         defaultAddress.address_line_1,
         defaultAddress.address_line_2 || defaultAddress.landmark || defaultAddress.area_name,
         defaultAddress.city_name,
       ].filter(Boolean);
-      return parts.join(", ") || "My Address";
+      return parts.join(", ") || "Selected address";
     }
 
-    return "Select pincode & store";
-  }, [location, defaultAddress]);
+    return "Selected delivery location";
+  }, [mounted, locationSelected, storeResolutionLoading, isServiceable, location, defaultAddress]);
 
   const { logout } = useAuth();
 
@@ -162,10 +180,11 @@ export function AppHeader() {
           >
             <Image
               src={SITE_CONFIG.logoUrl}
-              alt={SITE_CONFIG.name}
+              alt={`${SITE_CONFIG.name} - ${SITE_CONFIG.tagline}`}
               width={120}
               height={80}
-              priority
+              loading="eager"
+              fetchPriority="high"
               style={{ width: "auto", height: "auto" }}
               className="h-7 sm:h-12 w-auto object-contain"
             />
@@ -190,23 +209,24 @@ export function AppHeader() {
               <div className="flex items-center gap-1.5">
                 <span
                   suppressHydrationWarning
-                  className={`text-xs sm:text-[13px] font-black tracking-tight leading-tight whitespace-nowrap transition-colors ${location.isServiceable !== false
-                    ? "text-gray-900 group-hover:text-[#0c831f]"
-                    : "text-amber-600"
-                    }`}
+                  className={`text-xs sm:text-[13px] font-black tracking-tight leading-tight whitespace-nowrap transition-colors ${
+                    !mounted || !locationSelected
+                      ? "text-gray-900 group-hover:text-[#0c831f]"
+                      : isServiceable && deliveryConfirmed
+                      ? "text-gray-900 group-hover:text-[#0c831f]"
+                      : "text-rose-600"
+                  }`}
                 >
-                  {location.isServiceable !== false
-                    ? `Delivery in ${location.deliveryEtaMinutes || 8} mins`
-                    : "Unavailable"}
+                  {!mounted || !locationSelected
+                    ? "Select your delivery location"
+                    : storeResolutionLoading
+                    ? "Checking location..."
+                    : isServiceable && deliveryConfirmed
+                    ? `Delivery in ${location.deliveryEtaMinutes || 12} mins`
+                    : "Delivery unavailable"}
                 </span>
 
-                {(!hasUserSetLocation && !(location as any)?.isConfirmed && !location.darkStoreId) && (
-                  <span className="text-[9px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded-full font-semibold leading-tight">
-                    Select PIN
-                  </span>
-                )}
-
-                {((location as any)?.addressType || defaultAddress?.address_type) && (
+                {mounted && locationSelected && isServiceable && ((location as any)?.addressType || defaultAddress?.address_type) && (
                   <span className="hidden md:inline-block px-1.5 py-0.2 text-[9px] font-extrabold uppercase rounded bg-gray-100 text-gray-600 leading-tight">
                     {(location as any)?.addressType || defaultAddress?.address_type}
                   </span>
@@ -214,7 +234,12 @@ export function AppHeader() {
               </div>
 
               <div className="flex items-center gap-1 text-[11px] sm:text-xs text-gray-500 leading-tight mt-0.5 min-w-0 w-full">
-                <span className="truncate font-medium" suppressHydrationWarning>
+                <span
+                  className={`truncate font-medium ${
+                    mounted && locationSelected && !isServiceable ? "text-rose-600" : ""
+                  }`}
+                  suppressHydrationWarning
+                >
                   {displayAddress}
                 </span>
                 <ChevronDown className="h-3 w-3 shrink-0 text-gray-400 group-hover:text-gray-800 transition-transform group-hover:translate-y-0.5" />
@@ -271,8 +296,8 @@ export function AppHeader() {
                     {user?.email
                       ? user.email.trim().charAt(0).toUpperCase()
                       : user?.name
-                      ? user.name.trim().charAt(0).toUpperCase()
-                      : "U"}
+                        ? user.name.trim().charAt(0).toUpperCase()
+                        : "U"}
                   </div>
                   <span className="hidden sm:inline font-bold text-xs text-[var(--text-primary)] max-w-[95px] truncate">
                     {user ? getUserFirstName(user) : "My Account"}
@@ -386,11 +411,10 @@ export function AppHeader() {
             className="relative h-10 sm:h-11 w-10 sm:w-11 flex items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)]/60 text-[var(--text-primary)] hover:text-rose-600 hover:bg-rose-50/50 hover:border-rose-200 transition-all active:scale-95 cursor-pointer shrink-0"
           >
             <Heart
-              className={`h-4.5 w-4.5 transition-colors ${
-                displayWishlistCount > 0
-                  ? "fill-rose-500 text-rose-500"
-                  : "text-[var(--text-secondary)]"
-              }`}
+              className={`h-4.5 w-4.5 transition-colors ${displayWishlistCount > 0
+                ? "fill-rose-500 text-rose-500"
+                : "text-[var(--text-secondary)]"
+                }`}
             />
             {displayWishlistCount > 0 && (
               <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-rose-500 text-[9px] font-black text-white shadow-xs">

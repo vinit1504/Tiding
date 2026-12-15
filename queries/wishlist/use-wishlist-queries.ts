@@ -1,30 +1,56 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useSetAtom } from "jotai";
+import { getDefaultStore, useAtomValue, useSetAtom } from "jotai";
 import { wishlistService } from "@/lib/api/wishlist-service";
+import { catalogService } from "@/lib/api/catalog-service";
 import { QUERY_KEYS } from "@/queries/query-keys";
 import {
-  wishlistIdsAtom,
+  authSessionAtom,
+  activeStoreIdAtom,
   wishlistProductIdsAtom,
   wishlistVariantIdsAtom,
   wishlistItemIdMapAtom,
+  wishlistPendingIdsAtom,
   customerWishlistItemsAtom,
   wishlistServerCountAtom,
 } from "@/stores";
 import {
   CustomerWishlistQuery,
-  CustomerWishlistResponse,
   AddWishlistItemPayload,
   UpdateWishlistItemPayload,
   CreateWishlistPayload,
   UpdateWishlistPayload,
-  Wishlist,
-  WishlistItem,
 } from "@/types/wishlist";
+import { CatalogProduct } from "@/types/catalog";
 import { toast } from "sonner";
 import { useCurrentUserId } from "@/hooks/use-auth";
 import { getStoredAccessToken } from "@/lib/auth/token-storage";
+
+function useWishlistAuthState() {
+  const userId = useCurrentUserId();
+  const session = useAtomValue(authSessionAtom);
+  const storedToken = typeof window !== "undefined" ? getStoredAccessToken() : null;
+  const activeToken = session.token || storedToken;
+  const isAuthed =
+    Boolean(activeToken && activeToken !== "token_vinit_default") &&
+    Boolean(userId || session.isAuthenticated);
+  return { userId, isAuthed };
+}
+
+function setPendingForKeys(keys: (string | undefined)[], pending: boolean) {
+  const cleanKeys = keys.filter((k): k is string => Boolean(k));
+  if (cleanKeys.length === 0) return;
+  const store = getDefaultStore();
+  store.set(wishlistPendingIdsAtom, (prev) => {
+    const next = { ...prev };
+    for (const k of cleanKeys) {
+      if (pending) next[k] = true;
+      else delete next[k];
+    }
+    return next;
+  });
+}
 
 // ======================== QUERIES ========================
 
@@ -32,9 +58,12 @@ import { getStoredAccessToken } from "@/lib/auth/token-storage";
  * 1. Location-Aware Customer Wishlist
  */
 export function useCustomerWishlistQuery(params: CustomerWishlistQuery = {}) {
-  const userId = useCurrentUserId();
-  const token = typeof window !== "undefined" ? getStoredAccessToken() : null;
-  const isAuthed = !!token && token !== "token_vinit_default" && !!userId;
+  const { userId, isAuthed } = useWishlistAuthState();
+  const activeStoreId = useAtomValue(activeStoreIdAtom);
+  const resolvedStoreId = params.storeId || activeStoreId || undefined;
+  const queryParams: CustomerWishlistQuery = resolvedStoreId
+    ? { ...params, storeId: resolvedStoreId }
+    : params;
 
   const setLoadedItems = useSetAtom(customerWishlistItemsAtom);
   const setProductIds = useSetAtom(wishlistProductIdsAtom);
@@ -43,9 +72,9 @@ export function useCustomerWishlistQuery(params: CustomerWishlistQuery = {}) {
   const setServerCount = useSetAtom(wishlistServerCountAtom);
 
   return useQuery({
-    queryKey: QUERY_KEYS.WISHLISTS.CUSTOMER(userId, params as Record<string, unknown>),
+    queryKey: QUERY_KEYS.WISHLISTS.CUSTOMER(userId, queryParams as Record<string, unknown>),
     queryFn: async () => {
-      const data = await wishlistService.getCustomerWishlist(params);
+      const data = await wishlistService.getCustomerWishlist(queryParams);
       if (data?.items) {
         setLoadedItems(data.items);
         const pIds: string[] = [];
@@ -68,7 +97,7 @@ export function useCustomerWishlistQuery(params: CustomerWishlistQuery = {}) {
         const distinctPIds = Array.from(new Set(pIds));
         setProductIds(distinctPIds);
         setVariantIds(Array.from(new Set(vIds)));
-        setItemMap((prev) => ({ ...prev, ...itemMap }));
+        setItemMap(itemMap);
         setServerCount(data.total ?? data.items.length);
       }
       return data;
@@ -82,9 +111,7 @@ export function useCustomerWishlistQuery(params: CustomerWishlistQuery = {}) {
  * 2. Lightweight Heart Icons Sync IDs
  */
 export function useWishlistIdsQuery() {
-  const userId = useCurrentUserId();
-  const token = typeof window !== "undefined" ? getStoredAccessToken() : null;
-  const isAuthed = !!token && token !== "token_vinit_default" && !!userId;
+  const { userId, isAuthed } = useWishlistAuthState();
 
   const setProductIds = useSetAtom(wishlistProductIdsAtom);
   const setVariantIds = useSetAtom(wishlistVariantIdsAtom);
@@ -97,7 +124,7 @@ export function useWishlistIdsQuery() {
     queryFn: async () => {
       const data = await wishlistService.getWishlistIds();
 
-      // Clean up any stale legacy localStorage keys
+      // Clean up any stale legacy localStorage keys (never touch "guestWishlist" here)
       if (typeof window !== "undefined") {
         try {
           localStorage.removeItem("tiding_wishlist_ids");
@@ -133,9 +160,10 @@ export function useWishlistIdsQuery() {
 
       const distinctPIds = Array.from(new Set(pIds));
       const distinctVIds = Array.from(new Set(vIds));
-      const totalCount = Array.isArray(data?.items) && data.items.length > 0
-        ? data.items.length
-        : distinctPIds.length;
+      const totalCount =
+        Array.isArray(data?.items) && data.items.length > 0
+          ? data.items.length
+          : distinctPIds.length;
 
       setProductIds(distinctPIds);
       setVariantIds(distinctVIds);
@@ -156,9 +184,7 @@ export function useWishlistIdsQuery() {
  * 3. List My Wishlists
  */
 export function useMyWishlistsQuery() {
-  const userId = useCurrentUserId();
-  const token = typeof window !== "undefined" ? getStoredAccessToken() : null;
-  const isAuthed = !!token && token !== "token_vinit_default" && !!userId;
+  const { userId, isAuthed } = useWishlistAuthState();
 
   return useQuery({
     queryKey: QUERY_KEYS.WISHLISTS.MY(userId),
@@ -181,12 +207,40 @@ export function usePublicWishlistQuery(shareToken: string) {
 }
 
 /**
+ * 5. Fetch Guest Wishlist Product Details from Catalog API
+ */
+export function useGuestWishlistProductsQuery(
+  productIds: string[],
+  storeId?: string,
+  enabled = true
+) {
+  const activeStoreId = useAtomValue(activeStoreIdAtom);
+  const effectiveStoreId = storeId || activeStoreId || undefined;
+
+  return useQuery<Array<{ productId: string; product: CatalogProduct | null }>>({
+    queryKey: QUERY_KEYS.WISHLISTS.GUEST_PRODUCTS(productIds, effectiveStoreId),
+    queryFn: async () => {
+      const results = await Promise.allSettled(
+        productIds.map((id) => catalogService.getProductByIdOrSlug(id, effectiveStoreId))
+      );
+      return productIds.map((productId, idx) => {
+        const res = results[idx];
+        return {
+          productId,
+          product: res && res.status === "fulfilled" ? res.value : null,
+        };
+      });
+    },
+    enabled: enabled && productIds.length > 0,
+    staleTime: 1000 * 60 * 2,
+  });
+}
+
+/**
  * Single Wishlist by ID
  */
 export function useWishlistDetailQuery(wishlistId: string) {
-  const userId = useCurrentUserId();
-  const token = typeof window !== "undefined" ? getStoredAccessToken() : null;
-  const isAuthed = !!token && token !== "token_vinit_default" && !!userId;
+  const { userId, isAuthed } = useWishlistAuthState();
 
   return useQuery({
     queryKey: QUERY_KEYS.WISHLISTS.DETAIL(wishlistId, userId),
@@ -211,15 +265,27 @@ export function useAddToWishlistMutation() {
     mutationFn: (payload: AddWishlistItemPayload) =>
       wishlistService.addItem(payload),
     onMutate: async (payload) => {
-      // Optimistic update: 1 product = 1 count
-      if (payload.productId) {
+      setPendingForKeys([payload.productId, payload.variantId], true);
+      const store = getDefaultStore();
+      const prevProductIds = store.get(wishlistProductIdsAtom);
+      const prevVariantIds = store.get(wishlistVariantIdsAtom);
+      const prevServerCount = store.get(wishlistServerCountAtom);
+
+      const alreadyPresent = prevProductIds.includes(payload.productId);
+      if (payload.productId && !alreadyPresent) {
         setProductIds((prev) => Array.from(new Set([...prev, payload.productId])));
       }
       if (payload.variantId) {
         const vId = payload.variantId;
         setVariantIds((prev) => Array.from(new Set([...prev, vId])));
       }
-      setServerCount((prev) => (typeof prev === "number" ? prev + 1 : 1));
+      if (!alreadyPresent) {
+        setServerCount((prev) =>
+          typeof prev === "number" ? prev + 1 : prevProductIds.length + 1
+        );
+      }
+
+      return { prevProductIds, prevVariantIds, prevServerCount };
     },
     onSuccess: (data, variables) => {
       if (data?.id) {
@@ -231,9 +297,17 @@ export function useAddToWishlistMutation() {
       }
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.WISHLISTS.ALL });
     },
-    onError: (err: any) => {
+    onError: (err: any, _variables, context) => {
+      if (context) {
+        setProductIds(context.prevProductIds);
+        setVariantIds(context.prevVariantIds);
+        setServerCount(context.prevServerCount);
+      }
       toast.error(err?.message || "Failed to add item to wishlist");
-      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.WISHLISTS.IDS() });
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.WISHLISTS.ALL });
+    },
+    onSettled: (_data, _err, variables) => {
+      setPendingForKeys([variables.productId, variables.variantId], false);
     },
   });
 }
@@ -277,15 +351,29 @@ export function useRemoveFromWishlistMutation() {
     mutationFn: ({
       itemId,
       productId,
-      variantId,
     }: {
       itemId: string;
       productId?: string;
       variantId?: string;
-    }) => wishlistService.removeItem(itemId),
+    }) => wishlistService.removeItem(itemId, productId),
     onMutate: async ({ itemId, productId, variantId }) => {
+      setPendingForKeys([productId, variantId, itemId], true);
+      const store = getDefaultStore();
+      const prevCustomerItems = store.get(customerWishlistItemsAtom);
+      const prevProductIds = store.get(wishlistProductIdsAtom);
+      const prevVariantIds = store.get(wishlistVariantIdsAtom);
+      const prevItemMap = store.get(wishlistItemIdMapAtom);
+      const prevServerCount = store.get(wishlistServerCountAtom);
+
       // Optimistic removal
-      setCustomerItems((prev) => prev.filter((item) => item.id !== itemId));
+      setCustomerItems((prev) =>
+        prev.filter((item) => {
+          const pId = item.productId || item.product_id || item.product?.id;
+          if (item.id === itemId) return false;
+          if (productId && pId && String(pId) === String(productId)) return false;
+          return true;
+        })
+      );
 
       if (productId) {
         setProductIds((prev) => prev.filter((id) => id !== productId));
@@ -299,14 +387,34 @@ export function useRemoveFromWishlistMutation() {
         if (variantId) delete next[variantId];
         return next;
       });
-      setServerCount((prev) => (typeof prev === "number" && prev > 0 ? prev - 1 : 0));
+      setServerCount((prev) =>
+        typeof prev === "number" ? Math.max(0, prev - 1) : Math.max(0, prevProductIds.length - 1)
+      );
+
+      return {
+        prevCustomerItems,
+        prevProductIds,
+        prevVariantIds,
+        prevItemMap,
+        prevServerCount,
+      };
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.WISHLISTS.ALL });
     },
-    onError: (err: any) => {
+    onError: (err: any, _variables, context) => {
+      if (context) {
+        setCustomerItems(context.prevCustomerItems);
+        setProductIds(context.prevProductIds);
+        setVariantIds(context.prevVariantIds);
+        setItemMap(context.prevItemMap);
+        setServerCount(context.prevServerCount);
+      }
       toast.error(err?.message || "Failed to remove item from wishlist");
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.WISHLISTS.ALL });
+    },
+    onSettled: (_data, _err, variables) => {
+      setPendingForKeys([variables.productId, variables.variantId, variables.itemId], false);
     },
   });
 }
@@ -325,17 +433,39 @@ export function useClearWishlistMutation() {
   return useMutation({
     mutationFn: () => wishlistService.clearWishlist(),
     onMutate: async () => {
+      const store = getDefaultStore();
+      const prevCustomerItems = store.get(customerWishlistItemsAtom);
+      const prevProductIds = store.get(wishlistProductIdsAtom);
+      const prevVariantIds = store.get(wishlistVariantIdsAtom);
+      const prevItemMap = store.get(wishlistItemIdMapAtom);
+      const prevServerCount = store.get(wishlistServerCountAtom);
+
       setCustomerItems([]);
       setProductIds([]);
       setVariantIds([]);
       setItemMap({});
       setServerCount(0);
+
+      return {
+        prevCustomerItems,
+        prevProductIds,
+        prevVariantIds,
+        prevItemMap,
+        prevServerCount,
+      };
     },
     onSuccess: () => {
       toast.success("Wishlist cleared");
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.WISHLISTS.ALL });
     },
-    onError: (err: any) => {
+    onError: (err: any, _variables, context) => {
+      if (context) {
+        setCustomerItems(context.prevCustomerItems);
+        setProductIds(context.prevProductIds);
+        setVariantIds(context.prevVariantIds);
+        setItemMap(context.prevItemMap);
+        setServerCount(context.prevServerCount);
+      }
       toast.error(err?.message || "Failed to clear wishlist");
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.WISHLISTS.ALL });
     },

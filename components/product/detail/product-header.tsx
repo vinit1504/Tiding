@@ -11,7 +11,9 @@ export interface ProductHeaderProps {
   brand?: string;
   isVeg?: boolean;
   deliveryEtaMinutes?: number;
+  deliveryConfirmed?: boolean;
   isWishlisted: boolean;
+  isWishlistPending?: boolean;
   onToggleWishlist: () => void;
   onShare: () => void;
 }
@@ -23,7 +25,9 @@ export function ProductHeader({
   brand = "Tiding",
   isVeg = true,
   deliveryEtaMinutes = 8,
+  deliveryConfirmed = false,
   isWishlisted,
+  isWishlistPending = false,
   onToggleWishlist,
   onShare,
 }: ProductHeaderProps) {
@@ -55,8 +59,10 @@ export function ProductHeader({
           <button
             type="button"
             onClick={onToggleWishlist}
+            disabled={isWishlistPending}
             aria-label={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
-            className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100 transition cursor-pointer active:scale-90"
+            aria-pressed={isWishlisted}
+            className="grid h-9 w-9 place-items-center rounded-full hover:bg-slate-100 transition cursor-pointer active:scale-90 disabled:cursor-wait disabled:opacity-60"
           >
             <Heart
               className={`h-5 w-5 transition-colors ${
@@ -91,7 +97,13 @@ export function ProductHeader({
 
       {/* Meta: ETA + Brand */}
       <p className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-slate-500">
-        <Timer className="h-3.5 w-3.5 text-slate-400" /> {deliveryEtaMinutes} MINS · {brand}
+        {deliveryConfirmed && deliveryEtaMinutes > 0 ? (
+          <>
+            <Timer className="h-3.5 w-3.5 text-slate-400" /> {deliveryEtaMinutes} MINS · {brand}
+          </>
+        ) : (
+          brand
+        )}
       </p>
     </div>
   );

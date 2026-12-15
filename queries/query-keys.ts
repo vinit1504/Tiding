@@ -99,6 +99,8 @@ export const QUERY_KEYS = {
     DETAIL: (id: string, userId?: string | null) =>
       [...QUERY_KEYS.WISHLISTS.ALL, userId || "guest", "detail", id] as const,
     PUBLIC: (token: string) => [...QUERY_KEYS.WISHLISTS.ALL, "public", token] as const,
+    GUEST_PRODUCTS: (productIds: string[], storeId?: string) =>
+      [...QUERY_KEYS.WISHLISTS.ALL, "guest", "products", storeId || "default", productIds] as const,
   },
   REVIEWS: {
     ALL: ["reviews"] as const,
@@ -111,6 +113,7 @@ export const QUERY_KEYS = {
   },
   STORES: {
     ALL: ["stores"] as const,
+    INITIAL_CONTEXT: () => [...QUERY_KEYS.STORES.ALL, "initial-context"] as const,
     LIST: (params?: Record<string, unknown>) => [...QUERY_KEYS.STORES.ALL, "list", params] as const,
     BY_PINCODE: (params?: Record<string, unknown>) =>
       [...QUERY_KEYS.STORES.ALL, "by-pincode", params] as const,

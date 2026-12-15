@@ -1,13 +1,19 @@
 import React from "react";
 import { apiClient } from "@/lib/api/api-client";
+import { API_ENDPOINTS } from "@/lib/constants/api-endpoints";
+import { buildPageMetadata } from "@/lib/seo/metadata";
+import { BreadcrumbJsonLd } from "@/components/seo/breadcrumb-json-ld";
 import { MapPin, Clock, AlertCircle } from "lucide-react";
 import type { Metadata } from "next";
 
-export const metadata: Metadata = {
+export const revalidate = 300;
+
+export const metadata: Metadata = buildPageMetadata({
   title: "Serviceable Delivery Areas - Express Grocery Delivery Locations",
   description:
-    "Check all neighborhood delivery locations served by Tiding in Bengaluru and Ahmedabad.",
-};
+    "Check all neighborhood delivery locations and express dark store hubs served by Tiding.",
+  path: "/delivery-areas",
+});
 
 interface ServiceAreaItem {
   id?: string;
@@ -21,16 +27,36 @@ interface ServiceAreaItem {
 export default async function DeliveryAreasPage() {
   let areas: ServiceAreaItem[] = [];
   try {
-    const res = await apiClient.get<ServiceAreaItem[]>("/service-areas");
+    const res = await apiClient.get<ServiceAreaItem[]>(
+      API_ENDPOINTS.LOCATION.SERVICE_AREAS,
+      { next: { revalidate: 300 } }
+    );
     if (Array.isArray(res)) {
       areas = res;
     }
   } catch {
-    areas = [];
+    try {
+      const fallbackRes = await apiClient.get<ServiceAreaItem[]>(
+        "/service-areas",
+        { next: { revalidate: 300 } }
+      );
+      if (Array.isArray(fallbackRes)) {
+        areas = fallbackRes;
+      }
+    } catch {
+      areas = [];
+    }
   }
 
   return (
-    <div className="mx-auto max-w-5xl px-4 sm:px-6 py-10 space-y-8">
+    <>
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "/" },
+          { name: "Delivery Areas", url: "/delivery-areas" },
+        ]}
+      />
+      <div className="mx-auto max-w-5xl px-4 sm:px-6 py-10 space-y-8">
       <div className="border-b border-[var(--border)] pb-6 text-center space-y-2">
         <span className="rounded-full bg-[#18A818]/15 px-3 py-1 text-xs font-bold text-[#18A818]">
           ⚡ Express Hubs
@@ -88,5 +114,6 @@ export default async function DeliveryAreasPage() {
         </div>
       )}
     </div>
+    </>
   );
 }

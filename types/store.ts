@@ -107,3 +107,37 @@ export interface StoreDetail {
   settings?: StoreSettings | null;
 }
 
+export interface InitialStoreContextResponse {
+  browsingStoreId: string;
+  browsingStoreName: string;
+  browsingStoreCode?: string;
+  browsingStoreAddress?: string;
+  locationSelected: false;
+  selectedStoreId: null;
+  isServiceable: false;
+  deliveryConfirmed: false;
+}
+
+export interface ResolveStoreLocationPayload {
+  latitude?: number;
+  longitude?: number;
+  address?: string;
+  pincode?: string;
+  pincode_id?: string;
+  area_id?: string;
+}
+
+export interface ResolveStoreLocationResponse {
+  selectedStoreId: string | null;
+  selectedStoreName: string | null;
+  selectedStoreAddress?: string;
+  storeCode?: string;
+  storeType?: string;
+  isServiceable: boolean;
+  deliveryConfirmed: boolean;
+  deliveryEtaMinutes: number;
+  distanceKm?: number;
+  message?: string;
+  raw?: unknown;
+}
+

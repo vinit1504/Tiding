@@ -197,6 +197,23 @@ export function useCart() {
         return removeItem(identifier);
       }
 
+      if (
+        typeof targetItem?.maxStock === "number" &&
+        quantity > targetItem.quantity
+      ) {
+        if (targetItem.maxStock <= 0) {
+          toast.error("This item is currently out of stock at your selected location.");
+          return;
+        }
+        if (quantity > targetItem.maxStock) {
+          toast.error(
+            `Only ${targetItem.maxStock} ${targetItem.maxStock === 1 ? "unit" : "units"} available in stock.`
+          );
+          quantity = targetItem.maxStock;
+          if (quantity === targetItem.quantity) return;
+        }
+      }
+
       // 1. Instant optimistic local update (0ms latency)
       setCartItems((prev) =>
         prev.map((item) => {

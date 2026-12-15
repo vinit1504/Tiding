@@ -2,8 +2,11 @@
 
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
+import { useIsFetching } from "@tanstack/react-query";
+import { QUERY_KEYS } from "@/queries/query-keys";
 import { useCart } from "@/hooks/use-cart";
 import { useAuth } from "@/hooks/use-auth";
+import { useStoreContext } from "@/hooks/use-store-context";
 import { CartHeader } from "@/components/cart/page/cart-header";
 import { DeliveryInfoBanner } from "@/components/cart/page/delivery-info-banner";
 import { CartProductList } from "@/components/cart/page/cart-product-list";
@@ -33,6 +36,15 @@ export default function CartPage() {
   } = useCart();
 
   const { isAuthenticated, openLogin } = useAuth();
+  const {
+    selectedStoreId,
+    locationSelected,
+    isServiceable,
+    deliveryConfirmed,
+    storeResolutionLoading,
+    canCheckout,
+  } = useStoreContext();
+  const isFetchingCart = useIsFetching({ queryKey: QUERY_KEYS.CART.ALL }) > 0;
   const [isMounted, setIsMounted] = useState(false);
   const [isValidating, setIsValidating] = useState(false);
   const [validationWarnings, setValidationWarnings] = useState<
@@ -43,7 +55,7 @@ export default function CartPage() {
     setIsMounted(true);
   }, []);
 
-  if (!isMounted) {
+  if (!isMounted || (items.length === 0 && (isSyncing || isFetchingCart))) {
     return <CartSkeleton />;
   }
 
@@ -55,7 +67,28 @@ export default function CartPage() {
     );
   }
 
+  const hasUnavailableItems = items.some(
+    (it) => it.maxStock !== undefined && it.maxStock <= 0
+  );
+
+  const checkoutDisabledReason = storeResolutionLoading
+    ? "Checking delivery availability for your location..."
+    : !locationSelected
+      ? "Please select your delivery location to proceed to checkout."
+      : !isServiceable || !deliveryConfirmed || !selectedStoreId
+        ? "Sorry, delivery is not available at this location."
+        : hasUnavailableItems
+          ? "Remove out-of-stock items before proceeding to checkout."
+          : null;
+
+  const isCheckoutDisabled = !canCheckout || hasUnavailableItems || storeResolutionLoading;
+
   const handleProceedToCheckout = async () => {
+    if (isCheckoutDisabled) {
+      toast.error(checkoutDisabledReason || "Checkout is currently unavailable.");
+      return;
+    }
+
     if (!isAuthenticated) {
       toast.info("Please log in to proceed with checkout", {
         description: "Your cart items are saved and ready.",
@@ -135,6 +168,8 @@ export default function CartPage() {
               itemCount={cartCount}
               onProceedToCheckout={handleProceedToCheckout}
               isValidating={isValidating}
+              checkoutDisabled={isCheckoutDisabled}
+              checkoutDisabledReason={checkoutDisabledReason}
             />
           </div>
         </div>

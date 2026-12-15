@@ -3,9 +3,15 @@
 import React, { useMemo, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
-import { useAtomValue } from "jotai";
-import { deliveryLocationAtom } from "@/stores/location-atom";
-import { CatalogCategory, CatalogSubcategory, CatalogBrand } from "@/types/catalog";
+import { useAtomValue, useSetAtom } from "jotai";
+import { isLocationModalOpenAtom } from "@/stores/ui-atom";
+import { useStoreContext } from "@/hooks/use-store-context";
+import {
+  CatalogCategory,
+  CatalogSubcategory,
+  CatalogBrand,
+  CatalogProduct,
+} from "@/types/catalog";
 import { Product } from "@/types/product";
 import { SubcategorySidebar } from "./subcategory-sidebar";
 import {
@@ -32,6 +38,8 @@ import {
 interface CategoryPlpViewProps {
   category: CatalogCategory;
   initialSubcategories?: CatalogSubcategory[];
+  initialProducts?: CatalogProduct[];
+  initialSubcategorySlug?: string | null;
   initialBrands?: CatalogBrand[];
 }
 
@@ -40,17 +48,35 @@ const itemsLabel = (n: number) => `${n} ${n === 1 ? "item" : "items"}`;
 export function CategoryPlpView({
   category,
   initialSubcategories = [],
+  initialProducts = [],
+  initialSubcategorySlug = null,
 }: CategoryPlpViewProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const location = useAtomValue(deliveryLocationAtom);
+  const setIsLocationModalOpen = useSetAtom(isLocationModalOpenAtom);
+  const {
+    activeStoreId,
+    browsingStoreName,
+    selectedStoreName,
+    selectedLocation: location,
+    locationSelected,
+    isServiceable,
+    deliveryConfirmed,
+    storeResolutionLoading,
+    initialContextLoading,
+  } = useStoreContext();
 
   const subParam = searchParams.get("sub");
 
   // UI state
+  const [mounted, setMounted] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [showTop, setShowTop] = useState(false);
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
   const panelRef = useRef<HTMLDivElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -134,16 +160,14 @@ export function CategoryPlpView({
 
   const subcategoryUuid = isUuid(activeSubcategory?.id) ? activeSubcategory.id : undefined;
 
-  // 3. Dark store ID
-  const storeId: string =
-    location?.darkStoreId && isUuid(location.darkStoreId)
-      ? location.darkStoreId
-      : "b226dc17-f384-4068-8c64-cbebad3c91df";
+  // 3. Effective store ID from centralized store context (selectedStoreId if serviceable, else browsingStoreId)
+  const storeId: string = activeStoreId && isUuid(activeStoreId) ? activeStoreId : "";
 
   const { data: inventoryData } = useStoreInventoryQuery(storeId, { page: 1, limit: 100 });
 
-  // Wait until category UUID and initial subcategories resolve so we don't fire duplicate un-filtered + subcategory-filtered product calls
-  const canFetchProducts = Boolean(categoryUuid) && !isSubcategoriesLoading;
+  // Wait until category UUID, initial subcategories, and active store ID resolve
+  const canFetchProducts =
+    Boolean(categoryUuid) && !isSubcategoriesLoading && Boolean(storeId);
 
   // 4. Fetch products with default 50 items and auto-scroll pagination
   const {
@@ -166,9 +190,18 @@ export function CategoryPlpView({
   );
 
   const rawProducts = useMemo(() => {
-    if (!infiniteProductsData?.pages) return [];
-    return infiniteProductsData.pages.flatMap((page) => page.data);
-  }, [infiniteProductsData]);
+    if (infiniteProductsData?.pages) {
+      return infiniteProductsData.pages.flatMap((page) => page.data);
+    }
+    const matchesInitialSub =
+      (!subParam && !initialSubcategorySlug) ||
+      activeSubcategory?.slug === initialSubcategorySlug ||
+      activeSubcategory?.id === initialSubcategorySlug;
+    if (matchesInitialSub && initialProducts.length > 0) {
+      return initialProducts;
+    }
+    return [];
+  }, [infiniteProductsData, initialProducts, subParam, initialSubcategorySlug, activeSubcategory]);
 
   // 5. Map products directly from API response
   const products: Product[] = useMemo(() => {
@@ -184,12 +217,32 @@ export function CategoryPlpView({
           p.variants?.some((v: any) => v.id === inv.product_variant_id)
       );
 
-      const effectiveStock = invMatch
+      const invStock = invMatch
         ? Math.max(0, Number(invMatch.stock_quantity ?? 0) - Number(invMatch.reserved_quantity ?? 0))
-        : (p.stock ?? 20);
-      const effectiveAvailability = invMatch
-        ? invMatch.is_available !== false && effectiveStock > 0
-        : (p.isAvailable ?? true);
+        : null;
+      const invAvail = invMatch
+        ? invMatch.is_available !== false && (invStock ?? 0) > 0
+        : null;
+
+      const catalogInStock =
+        p.isAvailable !== false &&
+        p.is_in_stock !== false &&
+        typeof p.stock === "number" &&
+        p.stock > 0;
+
+      // Trust store-scoped catalog stock when it already reports in-stock;
+      // only let invMatch update when catalog wasn't already explicitly in-stock or invMatch is available.
+      const useCatalogStock = catalogInStock && (!invMatch || invAvail === false);
+      const effectiveStock = useCatalogStock
+        ? p.stock
+        : invMatch
+          ? (invStock as number)
+          : (p.stock ?? 20);
+      const effectiveAvailability = useCatalogStock
+        ? true
+        : invMatch
+          ? (invAvail as boolean)
+          : (p.isAvailable ?? true);
 
       const price = Number(p.price || 0);
       const mrp = Number(p.mrp || price);
@@ -215,9 +268,8 @@ export function CategoryPlpView({
         stock: effectiveStock,
         isAvailable: effectiveAvailability,
         deliveryEtaMinutes: p.deliveryEtaMinutes || location?.deliveryEtaMinutes || 15,
-        rating: p.rating || 4.8,
-        ratingCount: p.ratingCount || 120,
-        reviews_count: p.ratingCount || 120,
+        rating: p.rating,
+        ratingCount: p.ratingCount,
         variants: p.variants?.map((v: any) => ({
           id: v.id,
           sku: v.sku || v.id,
@@ -347,6 +399,11 @@ export function CategoryPlpView({
     };
   }, []);
 
+  const effectiveLocationSelected = mounted && locationSelected;
+  const effectiveServiceable = mounted && isServiceable;
+  const effectiveDeliveryConfirmed = mounted && deliveryConfirmed;
+  const effectiveStoreResolutionLoading = mounted && storeResolutionLoading;
+
   const eta = location?.deliveryEtaMinutes || 15;
   const title = activeSubcategory?.name || resolvedCategory.name;
   const outOfStockCount = displayProducts.filter(
@@ -355,8 +412,10 @@ export function CategoryPlpView({
   const inStockCount = displayProducts.length - outOfStockCount;
 
   const isProductsContentLoading =
-    isProductsLoading ||
-    (displayProducts.length === 0 && (!categoryUuid || isSubcategoriesLoading));
+    effectiveStoreResolutionLoading ||
+    (mounted && initialContextLoading && displayProducts.length === 0) ||
+    (displayProducts.length === 0 &&
+      (isProductsLoading || !categoryUuid || isSubcategoriesLoading || !storeId));
 
   // 7 cards per row on desktop (lg+), with reduced space between cards to eliminate dead space
   const gridClass =
@@ -370,10 +429,11 @@ export function CategoryPlpView({
       <div className="mx-auto flex h-full w-full max-w-7xl flex-row overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_8px_30px_-12px_rgba(15,23,42,0.15)] dark:border-neutral-800 dark:bg-neutral-900">
         {/* Left Subcategory Rail */}
         <SubcategorySidebar
+          categorySlug={resolvedCategory.slug}
           subcategories={subcategories}
           selectedSubcategoryId={activeSubcategory?.slug || activeSubcategory?.id}
           onSelectSubcategory={handleSelectSubcategory}
-          isLoading={isSubcategoriesLoading || !categoryUuid}
+          isLoading={isSubcategoriesLoading && subcategories.length === 0 && !categoryUuid}
           hasNextPage={hasSubcategoriesNextPage}
           isFetchingNextPage={isFetchingSubcategoriesNextPage}
           onLoadMore={fetchNextSubcategoriesPage}
@@ -449,29 +509,47 @@ export function CategoryPlpView({
                     <span className="flex min-w-0 items-center gap-1" suppressHydrationWarning>
                       <MapPin className="h-3 w-3 shrink-0 text-slate-400" />
                       <span className="truncate" suppressHydrationWarning>
-                        {location?.darkStoreName || "Express Hub"}
+                        {!effectiveLocationSelected
+                          ? `${(mounted && browsingStoreName) || "Default Store"} · Delivery availability not confirmed`
+                          : effectiveServiceable
+                          ? selectedStoreName || location?.darkStoreName || "Delivery Store"
+                          : "Sorry, delivery is not available at this location."}
                       </span>
                     </span>
-                    {!isProductsLoading && outOfStockCount > 0 && (
-                      <span className="shrink-0 text-slate-400" suppressHydrationWarning>
+                    {mounted && !isProductsLoading && outOfStockCount > 0 && (
+                      <span className="shrink-0 text-slate-400">
                         · {inStockCount} available
                       </span>
                     )}
                   </div>
                 </div>
 
-                {/* ETA pill with a live pulse */}
-                <span
-                  suppressHydrationWarning
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#18A818] to-[#2BC12B] px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm sm:text-xs"
-                >
-                  <span className="relative flex h-2 w-2">
-                    <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70" />
-                    <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
+                {/* Delivery ETA / Location Selector pill */}
+                {effectiveLocationSelected && effectiveServiceable && effectiveDeliveryConfirmed ? (
+                  <span
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-gradient-to-r from-[#18A818] to-[#2BC12B] px-3 py-1.5 text-[11px] font-extrabold text-white shadow-sm sm:text-xs"
+                  >
+                    <span className="relative flex h-2 w-2">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white/70" />
+                      <span className="relative inline-flex h-2 w-2 rounded-full bg-white" />
+                    </span>
+                    <Zap className="h-3.5 w-3.5 fill-white" />
+                    <span>{eta} mins</span>
                   </span>
-                  <Zap className="h-3.5 w-3.5 fill-white" />
-                  <span suppressHydrationWarning>{eta} mins</span>
-                </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsLocationModalOpen(true)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-bold shadow-2xs transition-colors cursor-pointer sm:text-xs ${
+                      effectiveLocationSelected && !effectiveServiceable
+                        ? "border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                        : "border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                    }`}
+                  >
+                    <MapPin className="h-3.5 w-3.5" />
+                    <span>{effectiveLocationSelected ? "Change location" : "Select location"}</span>
+                  </button>
+                )}
               </div>
 
               {/* Scroll progress line */}

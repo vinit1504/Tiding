@@ -35,6 +35,7 @@ import { SITE_CONFIG } from "@/lib/constants/site-config";
 import { getUserFirstName } from "@/lib/utils";
 import { authService } from "@/services/auth-service";
 import { cartService } from "@/lib/api/cart-service";
+import { syncGuestWishlistOnLogin } from "@/lib/wishlist/sync-wishlist";
 
 const EMPTY_OTP = ["", "", "", "", "", ""];
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -261,6 +262,10 @@ export function AuthDrawer() {
 
       cartService.mergeGuestCart().catch((err) => {
         console.warn("Guest cart merge warning:", err);
+      });
+
+      syncGuestWishlistOnLogin().catch((err) => {
+        console.warn("Guest wishlist sync warning:", err);
       });
 
       setIsOpen(false);

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAtom } from "jotai";
 import { ChevronLeft, ChevronRight, Sparkles } from "lucide-react";
@@ -42,16 +43,22 @@ function resolveCategorySlugFromText(text?: string | null): string | null {
   return null;
 }
 
-export function PromoCarousel() {
+export function PromoCarousel({
+  initialBanners,
+}: {
+  initialBanners?: CmsBanner[];
+}) {
   const router = useRouter();
   const [, setSelectedCategory] = useAtom(selectedCategorySlugAtom);
 
   // Fetch active customer CMS banners directly from the backend API
-  const { data: apiBanners = [], isLoading } = useBannersQuery({
+  const { data: queryBanners = [], isLoading } = useBannersQuery({
     placement: "HOME_HERO",
   });
 
-  // Guarantee high-converting banners: use API banners when available, fallback to static banners
+  // Guarantee high-converting banners: use live query banners, SSR initial banners, or static fallback
+  const apiBanners =
+    queryBanners.length > 0 ? queryBanners : initialBanners || [];
   const banners = apiBanners.length > 0 ? apiBanners : STATIC_PROMO_BANNERS;
 
   const [currentPage, setCurrentPage] = useState(0);
@@ -187,8 +194,8 @@ export function PromoCarousel() {
     }
   };
 
-  // Loading skeleton while fetching banners from CMS API
-  if (isLoading) {
+  // Loading skeleton while fetching banners from CMS API (only when no SSR/fallback banners exist)
+  if (isLoading && banners.length === 0) {
     return (
       <section aria-label="Loading Banners" className="w-full py-3 sm:py-5">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
@@ -262,20 +269,29 @@ export function PromoCarousel() {
                     const isLocalImage =
                       Boolean(displayImage && (displayImage.includes("localhost") || displayImage.includes("127.0.0.1")));
 
-                    return (
-                      <div
-                        key={banner.id || bannerIdx}
-                        onClick={() => handleBannerClick(banner)}
-                        className="group relative overflow-hidden rounded-2xl sm:rounded-3xl shadow-xs hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer h-[180px] sm:h-[210px] md:h-[230px] border border-neutral-200/60 dark:border-neutral-800 select-none bg-neutral-900"
-                      >
+                    const internalHref =
+                      banner.link_url && banner.link_url.startsWith("/")
+                        ? banner.link_url === "/category/all"
+                          ? "/categories"
+                          : banner.link_url
+                        : banner.category_slug && banner.category_slug !== "all"
+                          ? `/category/${banner.category_slug}`
+                          : null;
+
+                    const cardContent = (
+                      <>
                         {/* 1. Full Cover Background Image */}
                         {displayImage ? (
                           <Image
                             src={displayImage}
-                            alt={banner.title || "Promotional banner"}
+                            alt={
+                              banner.title
+                                ? `${banner.title}${banner.subtitle ? ` - ${banner.subtitle}` : ""}`
+                                : "Tiding promotional offer"
+                            }
                             fill
-                            priority={pageIdx === 0}
                             loading={pageIdx === 0 ? "eager" : "lazy"}
+                            fetchPriority={pageIdx === 0 && bannerIdx === 0 ? "high" : "auto"}
                             unoptimized={isLocalImage}
                             sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 33vw"
                             className="object-cover w-full h-full transition-transform duration-700 ease-out group-hover:scale-105"
@@ -329,6 +345,31 @@ export function PromoCarousel() {
                             </span>
                           </div>
                         </div>
+                      </>
+                    );
+
+                    const cardClassName =
+                      "group relative block overflow-hidden rounded-2xl sm:rounded-3xl shadow-xs hover:shadow-xl hover:-translate-y-1 transition-all duration-300 cursor-pointer h-[180px] sm:h-[210px] md:h-[230px] border border-neutral-200/60 dark:border-neutral-800 select-none bg-neutral-900";
+
+                    if (internalHref) {
+                      return (
+                        <Link
+                          key={banner.id || bannerIdx}
+                          href={internalHref}
+                          className={cardClassName}
+                        >
+                          {cardContent}
+                        </Link>
+                      );
+                    }
+
+                    return (
+                      <div
+                        key={banner.id || bannerIdx}
+                        onClick={() => handleBannerClick(banner)}
+                        className={cardClassName}
+                      >
+                        {cardContent}
                       </div>
                     );
                   })}

@@ -3,8 +3,8 @@ import { SITE_CONFIG } from "@/lib/constants/site-config";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Tiding - Instant Grocery Delivery",
-    short_name: "Tiding",
+    name: `${SITE_CONFIG.name} - ${SITE_CONFIG.tagline}`,
+    short_name: SITE_CONFIG.name,
     description: SITE_CONFIG.description,
     start_url: "/",
     display: "standalone",
@@ -13,12 +13,12 @@ export default function manifest(): MetadataRoute.Manifest {
     icons: [
       {
         src: "/icon.png",
-        sizes: "192x192",
+        sizes: "64x64",
         type: "image/png",
       },
       {
         src: "/apple-icon.png",
-        sizes: "512x512",
+        sizes: "180x180",
         type: "image/png",
       },
     ],

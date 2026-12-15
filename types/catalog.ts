@@ -10,6 +10,14 @@ export interface CatalogCategory {
   icon_public_id?: string;
   display_order?: number;
   is_active?: boolean;
+  status?: string;
+  deleted_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  seo_title?: string;
+  seo_description?: string;
+  meta_title?: string;
+  meta_description?: string;
   itemCount?: number;
   subcategories?: CatalogSubcategory[];
 }
@@ -119,6 +127,14 @@ export interface CatalogProduct {
   image_url: string;
   variants?: ProductVariantItem[];
   is_active?: boolean;
+  status?: string;
+  deleted_at?: string | null;
+  created_at?: string;
+  updated_at?: string;
+  seo_title?: string;
+  seo_description?: string;
+  meta_title?: string;
+  meta_description?: string;
   default_variant?: any;
   selected_variant?: any;
   stock_quantity?: number;

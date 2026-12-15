@@ -12,6 +12,8 @@ import {
   CustomerWishlistQuery,
   CustomerWishlistResponse,
   PublicSharedWishlistResponse,
+  SyncWishlistPayload,
+  SyncWishlistResponse,
 } from "@/types/wishlist";
 
 class WishlistService {
@@ -169,20 +171,106 @@ class WishlistService {
 
   /**
    * Removes item from customer wishlist with ownership check.
+   * Supports either wishlistItemId or productId route parameter.
    */
-  async removeItem(itemId: string): Promise<{ success: boolean; message?: string }> {
-    return await apiClient.delete<{ success: boolean; message?: string }>(
-      API_ENDPOINTS.WISHLIST.ITEM(itemId)
-    );
+  async removeItem(
+    itemId: string,
+    fallbackProductId?: string
+  ): Promise<{ success: boolean; message?: string }> {
+    try {
+      return await apiClient.delete<{ success: boolean; message?: string }>(
+        API_ENDPOINTS.WISHLIST.ITEM(itemId)
+      );
+    } catch (err: any) {
+      if (err?.status === 404 && fallbackProductId && fallbackProductId !== itemId) {
+        return await apiClient.delete<{ success: boolean; message?: string }>(
+          API_ENDPOINTS.WISHLIST.ITEM(fallbackProductId)
+        );
+      }
+      throw err;
+    }
   }
 
   /**
-   * Empties the customer's wishlist items.
+   * Empties the customer's wishlist items (DELETE /wishlist with /wishlist/items fallback).
    */
   async clearWishlist(): Promise<{ success: boolean; message?: string }> {
-    return await apiClient.delete<{ success: boolean; message?: string }>(
-      API_ENDPOINTS.WISHLIST.ITEMS
+    try {
+      return await apiClient.delete<{ success: boolean; message?: string }>(
+        API_ENDPOINTS.WISHLIST.ROOT
+      );
+    } catch (err: any) {
+      if (err?.status === 404) {
+        return await apiClient.delete<{ success: boolean; message?: string }>(
+          API_ENDPOINTS.WISHLIST.ITEMS
+        );
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Synchronizes guest wishlist product IDs into authenticated user's database wishlist.
+   * POST /api/v1/wishlist/sync
+   */
+  async syncWishlist(productIds: string[]): Promise<SyncWishlistResponse> {
+    const res = await apiClient.post<any, SyncWishlistPayload>(
+      API_ENDPOINTS.WISHLIST.SYNC,
+      { productIds }
     );
+
+    if (Array.isArray(res)) {
+      const items = res.filter((entry) => entry && typeof entry === "object") as WishlistItem[];
+      if (items.length > 0) {
+        return {
+          items,
+          productIds: items
+            .map((it) => String(it.productId || it.product_id || it.product?.id || ""))
+            .filter(Boolean),
+          total: items.length,
+        };
+      }
+      return {
+        productIds: res.map(String).filter(Boolean),
+        total: res.length,
+      };
+    }
+
+    if (res && typeof res === "object") {
+      const items: WishlistItem[] | undefined = Array.isArray(res.items)
+        ? res.items
+        : Array.isArray(res.wishlist?.items)
+        ? res.wishlist.items
+        : undefined;
+
+      const idsFromItems = items
+        ? items
+            .map((it) => String(it.productId || it.product_id || it.product?.id || ""))
+            .filter(Boolean)
+        : [];
+
+      const productIdsRes = Array.isArray(res.productIds)
+        ? res.productIds.map(String)
+        : idsFromItems;
+
+      const variantIdsRes = Array.isArray(res.variantIds)
+        ? res.variantIds.map(String)
+        : items
+        ? items
+            .map((it) => String(it.variantId || it.variant_id || it.variant?.id || ""))
+            .filter(Boolean)
+        : undefined;
+
+      return {
+        wishlist: res.wishlist,
+        items,
+        productIds: Array.from(new Set(productIdsRes)),
+        variantIds: variantIdsRes ? Array.from(new Set(variantIdsRes)) : undefined,
+        total: res.total ?? (items ? items.length : productIdsRes.length),
+      };
+    }
+
+    return { productIds: [], total: 0 };
   }
 
   /**

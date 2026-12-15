@@ -1,7 +1,11 @@
 import { atom } from "jotai";
 import { DeliveryLocation } from "@/types/location";
+import {
+  setActiveRequestStoreId,
+  writePersistedSelectedLocation,
+} from "@/lib/location/store-context";
 
-const defaultLocation: DeliveryLocation = {
+export const emptyDeliveryLocation: DeliveryLocation = {
   area: "",
   society: "",
   houseNo: "",
@@ -15,28 +19,65 @@ const defaultLocation: DeliveryLocation = {
   isServiceable: false,
 };
 
-// Server-safe initial location for SSR and initial hydration parity
-export const deliveryLocationAtom = atom<DeliveryLocation>(defaultLocation);
+// Configured default browsing store (from GET /store/initial-context).
+// Strictly for initial browsing and fallback browsing when selected location is non-serviceable.
+export const browsingStoreIdAtom = atom<string | null>(null);
+export const browsingStoreNameAtom = atom<string | null>(null);
 
-// Persistent location setter atom
+// Actual delivery-capable store resolved for user-selected location (never equals browsingStoreId unless backend returns it for that location).
+export const selectedStoreIdAtom = atom<string | null>(null);
+export const selectedStoreNameAtom = atom<string | null>(null);
+
+// Explicit selection & serviceability flags
+export const locationSelectedAtom = atom<boolean>(false);
+export const isServiceableAtom = atom<boolean>(false);
+export const deliveryConfirmedAtom = atom<boolean>(false);
+export const storeResolutionLoadingAtom = atom<boolean>(false);
+export const initialContextLoadingAtom = atom<boolean>(true);
+export const storeResolutionErrorAtom = atom<string | null>(null);
+
+// Effective store ID used for product catalog & availability queries:
+// selectedStoreId when location is selected & serviceable, otherwise browsingStoreId.
+export const activeStoreIdAtom = atom<string | null>((get) => {
+  const selectedId = get(selectedStoreIdAtom);
+  const locationSelected = get(locationSelectedAtom);
+  const isServiceable = get(isServiceableAtom);
+  if (locationSelected && isServiceable && selectedId) {
+    return selectedId;
+  }
+  return get(browsingStoreIdAtom);
+});
+
+// Server-safe initial location for SSR and initial hydration parity
+export const deliveryLocationAtom = atom<DeliveryLocation>(emptyDeliveryLocation);
+
+// Persistent location setter atom (writes only confirmed/selected location)
 export const persistentLocationAtom = atom(
   (get) => get(deliveryLocationAtom),
   (get, set, newLocation: DeliveryLocation) => {
     set(deliveryLocationAtom, newLocation);
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem("tiding_delivery_location", JSON.stringify(newLocation));
-        if (newLocation.darkStoreId) {
-          document.cookie = `tiding_store_id=${encodeURIComponent(newLocation.darkStoreId)}; path=/; max-age=31536000; SameSite=Lax`;
-        }
-      } catch {
-        // storage quota
-      }
-    }
+    const isServiceable = Boolean(newLocation.isServiceable && newLocation.darkStoreId);
+    const selectedStoreId = isServiceable ? newLocation.darkStoreId || null : null;
+
+    set(locationSelectedAtom, true);
+    set(hasUserSetLocationAtom, true);
+    set(isServiceableAtom, isServiceable);
+    set(deliveryConfirmedAtom, isServiceable);
+    set(selectedStoreIdAtom, selectedStoreId);
+    set(selectedStoreNameAtom, isServiceable ? newLocation.darkStoreName || null : null);
+
+    setActiveRequestStoreId(selectedStoreId || get(browsingStoreIdAtom));
+
+    writePersistedSelectedLocation({
+      ...newLocation,
+      locationSelected: true,
+      deliveryConfirmed: isServiceable,
+      selectedStoreId,
+    });
   }
 );
 
-// Boolean flag to track if the user has completed initial location check
+// Boolean flag tracking if user has selected a delivery location
 export const hasUserSetLocationAtom = atom<boolean>(false);
 
 // Boolean loading indicator during dark store resolution

@@ -10,6 +10,7 @@ import {
   Receipt,
   BadgePercent,
   IndianRupee,
+  AlertCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { formatCurrency } from "@/lib/utils";
@@ -20,6 +21,8 @@ interface CartBillDetailsProps {
   itemCount: number;
   onProceedToCheckout: () => void;
   isValidating?: boolean;
+  checkoutDisabled?: boolean;
+  checkoutDisabledReason?: string | null;
 }
 
 export function CartBillDetails({
@@ -27,6 +30,8 @@ export function CartBillDetails({
   itemCount,
   onProceedToCheckout,
   isValidating = false,
+  checkoutDisabled = false,
+  checkoutDisabledReason = null,
 }: CartBillDetailsProps) {
   const isFreeDelivery = bill.deliveryFee === 0;
   const totalSavings = (bill.discountTotal || 0) + (bill.couponDiscount || 0);
@@ -180,10 +185,17 @@ export function CartBillDetails({
           </div>
         )}
 
+        {checkoutDisabled && checkoutDisabledReason && (
+          <div className="flex items-start gap-2 rounded-xl border border-amber-200/80 dark:border-amber-900/50 bg-amber-50/80 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{checkoutDisabledReason}</span>
+          </div>
+        )}
+
         {/* Primary Proceed CTA */}
         <Button
           onClick={onProceedToCheckout}
-          disabled={isValidating || itemCount === 0}
+          disabled={isValidating || itemCount === 0 || checkoutDisabled}
           size="lg"
           className="group h-14 w-full cursor-pointer items-center justify-between rounded-xl bg-gradient-to-r from-[var(--primary)] to-[var(--brand-green-dark)] px-5 text-sm font-semibold text-white shadow-lg shadow-[var(--primary)]/25 transition-all duration-200 hover:from-[var(--primary-hover)] hover:to-[#065f2c] hover:shadow-[var(--primary)]/35 active:scale-[0.98] disabled:from-gray-300 disabled:to-gray-300 disabled:shadow-none"
         >

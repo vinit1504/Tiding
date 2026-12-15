@@ -55,7 +55,12 @@ class InventoryService {
    */
   async getStoreInventory(
     storeId: string,
-    params?: { page?: number; limit?: number; forceRefresh?: boolean }
+    params?: {
+      page?: number;
+      limit?: number;
+      forceRefresh?: boolean;
+      next?: NextFetchRequestConfig;
+    }
   ): Promise<StoreInventoryItem[]> {
     if (!storeId) return [];
 
@@ -80,7 +85,8 @@ class InventoryService {
     const requestPromise = (async (): Promise<StoreInventoryItem[]> => {
       try {
         const response = await apiClient.get<StoreInventoryResponse | StoreInventoryItem[]>(
-          `/stores/${storeId}/inventory?page=${page}&limit=${limit}`
+          `/stores/${storeId}/inventory?page=${page}&limit=${limit}`,
+          params?.next ? { next: params.next } : undefined
         );
 
         let items: StoreInventoryItem[] = [];
@@ -110,10 +116,14 @@ class InventoryService {
   /**
    * Get store inventory mapped by product_variant_id for O(1) variant stock lookups
    */
-  async getInventoryMap(storeId: string): Promise<Map<string, StoreInventoryItem>> {
+  async getInventoryMap(
+    storeId: string,
+    nextConfig?: NextFetchRequestConfig
+  ): Promise<Map<string, StoreInventoryItem>> {
     const list = await this.getStoreInventory(storeId, {
       page: 1,
       limit: DEFAULT_INVENTORY_LIMIT,
+      next: nextConfig,
     });
     const map = new Map<string, StoreInventoryItem>();
     for (const item of list) {

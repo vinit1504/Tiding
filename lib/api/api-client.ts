@@ -1,5 +1,6 @@
 import { SITE_CONFIG } from "@/lib/constants/site-config";
 import { getStoredAccessToken } from "@/lib/auth/token-storage";
+import { getActiveRequestStoreId, readPersistedSelectedLocation } from "@/lib/location/store-context";
 
 export class ApiError extends Error {
   public status: number;
@@ -19,6 +20,7 @@ export interface RequestOptions<T = unknown> {
   headers?: Record<string, string>;
   fallbackData?: T;
   cache?: RequestCache;
+  next?: NextFetchRequestConfig;
   timeoutMs?: number;
 }
 
@@ -58,15 +60,17 @@ class ApiClient {
           headers["Authorization"] = `Bearer ${token}`;
         }
 
-        const storedLocation = localStorage.getItem("tiding_delivery_location");
-        if (storedLocation) {
-          const loc = JSON.parse(storedLocation);
-          if (loc?.darkStoreId) {
-            headers["x-store-id"] = loc.darkStoreId;
-          }
-          if (loc?.areaId) {
-            headers["x-area-id"] = loc.areaId;
-          }
+        const activeStoreId = getActiveRequestStoreId();
+        const persistedLoc = readPersistedSelectedLocation();
+        const resolvedHeaderStoreId =
+          activeStoreId ||
+          (persistedLoc?.isServiceable ? persistedLoc.selectedStoreId || persistedLoc.darkStoreId : null);
+
+        if (resolvedHeaderStoreId) {
+          headers["x-store-id"] = resolvedHeaderStoreId;
+        }
+        if (persistedLoc?.areaId) {
+          headers["x-area-id"] = persistedLoc.areaId;
         }
       } catch {
         // ignore JSON parse/storage exceptions
@@ -111,8 +115,8 @@ class ApiClient {
         endpoint.startsWith("http://") || endpoint.startsWith("https://")
           ? endpoint
           : endpoint.startsWith("/api/")
-          ? endpoint
-          : `${this.baseUrl}${endpoint}`;
+            ? endpoint
+            : `${this.baseUrl}${endpoint}`;
 
       const res = await fetch(url, {
         ...init,
@@ -219,19 +223,27 @@ class ApiClient {
       typeof optionsOrFallback === "object" &&
       ("headers" in (optionsOrFallback as object) ||
         "fallbackData" in (optionsOrFallback as object) ||
-        "cache" in (optionsOrFallback as object));
+        "cache" in (optionsOrFallback as object) ||
+        "next" in (optionsOrFallback as object) ||
+        "timeoutMs" in (optionsOrFallback as object));
 
     const options: RequestOptions<T> = isOptionsObj
       ? (optionsOrFallback as RequestOptions<T>)
       : { fallbackData: optionsOrFallback as T };
 
     try {
+      const fetchInit: RequestInit & { next?: NextFetchRequestConfig } = {
+        method: "GET",
+      };
+      if (options.next) {
+        fetchInit.next = options.next;
+      } else {
+        fetchInit.cache = options.cache || "no-store";
+      }
+
       const res = await this.request(
         endpoint,
-        {
-          method: "GET",
-          cache: options.cache || "no-store",
-        },
+        fetchInit,
         options.headers,
         false,
         options.timeoutMs
@@ -260,19 +272,27 @@ class ApiClient {
       typeof optionsOrFallback === "object" &&
       ("headers" in (optionsOrFallback as object) ||
         "fallbackData" in (optionsOrFallback as object) ||
-        "cache" in (optionsOrFallback as object));
+        "cache" in (optionsOrFallback as object) ||
+        "next" in (optionsOrFallback as object) ||
+        "timeoutMs" in (optionsOrFallback as object));
 
     const options: RequestOptions<T> = isOptionsObj
       ? (optionsOrFallback as RequestOptions<T>)
       : { fallbackData: optionsOrFallback as T };
 
     try {
+      const fetchInit: RequestInit & { next?: NextFetchRequestConfig } = {
+        method: "GET",
+      };
+      if (options.next) {
+        fetchInit.next = options.next;
+      } else {
+        fetchInit.cache = options.cache || "no-store";
+      }
+
       const res = await this.request(
         endpoint,
-        {
-          method: "GET",
-          cache: options.cache || "no-store",
-        },
+        fetchInit,
         options.headers,
         false,
         options.timeoutMs

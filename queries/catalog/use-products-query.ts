@@ -3,7 +3,7 @@ import { QUERY_KEYS } from "../query-keys";
 import { Product } from "@/types/product";
 import { catalogService, isUuid } from "@/lib/api/catalog-service";
 import { useAtomValue } from "jotai";
-import { deliveryLocationAtom } from "@/stores";
+import { activeStoreIdAtom } from "@/stores";
 
 interface ProductsQueryParams {
   categorySlug?: string;
@@ -14,8 +14,8 @@ interface ProductsQueryParams {
 }
 
 export function useProductsQuery(params?: ProductsQueryParams) {
-  const location = useAtomValue(deliveryLocationAtom);
-  const storeId = params?.storeId || location.darkStoreId;
+  const activeStoreId = useAtomValue(activeStoreIdAtom);
+  const storeId = params?.storeId || activeStoreId || undefined;
 
   const queryParams = { limit: 50, ...params, storeId };
   return useQuery<Product[]>({
@@ -48,13 +48,14 @@ export function useProductsQuery(params?: ProductsQueryParams) {
 
       return list as Product[];
     },
+    enabled: Boolean(storeId),
     staleTime: 1000 * 60 * 3,
   });
 }
 
 export function useInfiniteProductsQuery(params?: Omit<ProductsQueryParams, "page">) {
-  const location = useAtomValue(deliveryLocationAtom);
-  const storeId = params?.storeId || location.darkStoreId;
+  const activeStoreId = useAtomValue(activeStoreIdAtom);
+  const storeId = params?.storeId || activeStoreId || undefined;
   const limit = params?.limit || 50;
 
   const queryParams = { ...params, storeId, limit };
@@ -93,6 +94,7 @@ export function useInfiniteProductsQuery(params?: Omit<ProductsQueryParams, "pag
         meta: res.meta,
       };
     },
+    enabled: Boolean(storeId),
     initialPageParam: 1,
     getNextPageParam: (lastPage, allPages) => {
       const pagination = lastPage?.meta?.pagination;

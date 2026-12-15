@@ -3,19 +3,19 @@ import { QUERY_KEYS } from "../query-keys";
 import { catalogService, GetCatalogProductsParams } from "@/lib/api/catalog-service";
 import { CatalogProduct } from "@/types/catalog";
 import { useAtomValue } from "jotai";
-import { deliveryLocationAtom } from "@/stores";
+import { activeStoreIdAtom } from "@/stores";
 
 export function useCatalogProductsQuery(
   params?: GetCatalogProductsParams,
   options?: { enabled?: boolean }
 ) {
-  const location = useAtomValue(deliveryLocationAtom);
-  const storeId = location.darkStoreId;
+  const activeStoreId = useAtomValue(activeStoreIdAtom);
+  const resolvedStoreId = params?.storeId || activeStoreId || undefined;
 
   const mergedParams: GetCatalogProductsParams = {
     limit: 50,
     ...params,
-    storeId: params?.storeId || storeId,
+    storeId: resolvedStoreId,
   };
 
   return useQuery<CatalogProduct[]>({
@@ -23,7 +23,7 @@ export function useCatalogProductsQuery(
     queryFn: async () => {
       return catalogService.getProducts(mergedParams);
     },
-    enabled: options?.enabled ?? true,
+    enabled: (options?.enabled ?? true) && Boolean(resolvedStoreId),
     staleTime: 1000 * 60 * 2, // 2 minutes
   });
 }
@@ -36,14 +36,14 @@ export function useInfiniteCatalogProductsQuery(
   params?: Omit<GetCatalogProductsParams, "page">,
   options?: { enabled?: boolean }
 ) {
-  const location = useAtomValue(deliveryLocationAtom);
-  const storeId = location.darkStoreId;
+  const activeStoreId = useAtomValue(activeStoreIdAtom);
+  const resolvedStoreId = params?.storeId || activeStoreId || undefined;
   const limit = params?.limit || 50;
 
   const mergedParams = {
     ...params,
     limit,
-    storeId: params?.storeId || storeId,
+    storeId: resolvedStoreId,
   };
 
   return useInfiniteQuery({
@@ -58,7 +58,7 @@ export function useInfiniteCatalogProductsQuery(
         limit,
       });
     },
-    enabled: options?.enabled ?? true,
+    enabled: (options?.enabled ?? true) && Boolean(resolvedStoreId),
     initialPageParam: 1,
     getNextPageParam: (lastPage, allPages) => {
       const pagination = lastPage?.meta?.pagination;

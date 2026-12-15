@@ -12,6 +12,7 @@ import {
   Navigation,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useCustomerAddressesQuery } from "@/queries/customer/use-address-queries";
 import { AddAddressDialog } from "./add-address-dialog";
 import { useAtomValue } from "jotai";
@@ -46,7 +47,7 @@ export function DeliveryAddressSection({
   const [addressToEdit, setAddressToEdit] = useState<AddressCardData | null>(null);
 
   const location = useAtomValue(deliveryLocationAtom);
-  const { data: addressList } = useCustomerAddressesQuery();
+  const { data: addressList, isLoading: isLoadingAddresses } = useCustomerAddressesQuery();
 
   // Fallback default address derived from location atom if none saved in profile
   const fallbackAddress: AddressCardData = {
@@ -192,7 +193,31 @@ export function DeliveryAddressSection({
       </div>
 
       {/* Selectable Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {isLoadingAddresses && !addressList ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" aria-busy="true" aria-label="Loading delivery addresses">
+          {[1, 2].map((i) => (
+            <div
+              key={i}
+              className="flex flex-col justify-between p-4 rounded-xl border border-[var(--border)] bg-white space-y-3"
+            >
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <Skeleton className="h-5 w-16 rounded-md" />
+                  <Skeleton className="h-4 w-14 rounded" />
+                </div>
+                <Skeleton className="h-4 w-32 rounded" />
+                <Skeleton className="h-3.5 w-full rounded" />
+                <Skeleton className="h-3.5 w-2/3 rounded" />
+              </div>
+              <div className="flex items-center justify-between pt-2.5 border-t border-[var(--border-light)]">
+                <Skeleton className="h-3.5 w-28 rounded" />
+                <Skeleton className="h-5 w-12 rounded-lg" />
+              </div>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {savedAddresses.map((addr) => {
           const isSelected = selectedAddressId === addr.id;
           const isWork = addr.type.toUpperCase() === "WORK";
@@ -268,6 +293,7 @@ export function DeliveryAddressSection({
           );
         })}
       </div>
+      )}
 
       {/* Add / Edit Address Dialog Modal */}
       <AddAddressDialog

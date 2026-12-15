@@ -8,7 +8,7 @@ function Skeleton({
   return (
     <div
       className={cn(
-        "animate-pulse rounded-md bg-[var(--surface-secondary)] border border-[var(--border-light)]",
+        "tiding-skeleton animate-pulse rounded-md bg-[var(--surface-secondary)] border border-[var(--border-light)]",
         className
       )}
       {...props}

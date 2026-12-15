@@ -1,13 +1,15 @@
 import React from "react";
 import { JsonLd } from "@/components/seo/json-ld";
-import { SITE_CONFIG } from "@/lib/constants/site-config";
+import { BreadcrumbJsonLd } from "@/components/seo/breadcrumb-json-ld";
+import { buildPageMetadata } from "@/lib/seo/metadata";
 import type { Metadata } from "next";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Frequently Asked Questions (FAQ) - Express Grocery Delivery",
   description:
     "Find answers to frequently asked questions about Tiding express grocery delivery, return policy, payment methods, delivery areas, and produce freshness.",
-};
+  path: "/faq",
+});
 
 const FAQS = [
   {
@@ -53,6 +55,12 @@ export default function FaqPage() {
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-8">
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "/" },
+          { name: "FAQ", url: "/faq" },
+        ]}
+      />
       <JsonLd data={faqSchema} />
 
       <div className="border-b border-[var(--border)] pb-6 text-center space-y-2">

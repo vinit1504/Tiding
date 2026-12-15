@@ -18,6 +18,12 @@ import {
 import { Product } from "@/types/product";
 import { formatCurrency } from "@/lib/utils";
 import { toast } from "sonner";
+import { useAtomValue } from "jotai";
+import {
+  deliveryConfirmedAtom,
+  isServiceableAtom,
+  storeResolutionLoadingAtom,
+} from "@/stores";
 import { useCart } from "@/hooks/use-cart";
 import { useWishlist } from "@/hooks/use-wishlist";
 import {
@@ -88,7 +94,6 @@ export function ProductCard({
   const [mounted, setMounted] = useState(false);
   const [imageError, setImageError] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
-  const [wished, setWished] = useState(!!isWishlisted);
   const [notified, setNotified] = useState(false);
 
   const rootRef = useRef<HTMLDivElement>(null);
@@ -98,7 +103,11 @@ export function ProductCard({
   const firstQty = useRef(true);
 
   const { items, addToCart, updateQuantity } = useCart();
-  const { isWishlisted: checkWishlist, toggleWishlist: triggerWishlist } = useWishlist();
+  const {
+    isWishlisted: checkWishlist,
+    isItemPending,
+    toggleWishlist: triggerWishlist,
+  } = useWishlist();
 
   useEffect(() => {
     setMounted(true);
@@ -124,10 +133,8 @@ export function ProductCard({
   const isWishedGlobal = typeof isWishlisted === "boolean"
     ? isWishlisted
     : checkWishlist(product.id, variantId);
-
-  useEffect(() => {
-    setWished(isWishedGlobal);
-  }, [isWishedGlobal]);
+  const wished = mounted ? isWishedGlobal : false;
+  const isWishPending = mounted ? isItemPending(product.id, variantId) : false;
 
   const rawStock =
     activeVariant?.stock_quantity ?? product.stock_quantity ?? product.stock;
@@ -143,12 +150,17 @@ export function ProductCard({
       : Infinity
   );
 
+  const deliveryConfirmed = useAtomValue(deliveryConfirmedAtom);
+  const isServiceable = useAtomValue(isServiceableAtom);
+  const storeResolutionLoading = useAtomValue(storeResolutionLoadingAtom);
+
   const isOutOfStock =
-    activeVariant?.is_in_stock === false ||
-    activeVariant?.is_available === false ||
-    product.isAvailable === false ||
-    product.is_in_stock === false ||
-    availableStock <= 0;
+    !(mounted && storeResolutionLoading) &&
+    (activeVariant?.is_in_stock === false ||
+      activeVariant?.is_available === false ||
+      product.isAvailable === false ||
+      product.is_in_stock === false ||
+      availableStock <= 0);
 
   const isLowStock =
     !isOutOfStock && Number.isFinite(availableStock) && availableStock <= 5;
@@ -226,8 +238,8 @@ export function ProductCard({
 
   const handleWishlist = (e: React.MouseEvent) => {
     stop(e);
+    if (isWishPending) return;
     const next = !wished;
-    setWished(next);
 
     const btn = heartRef.current;
     if (btn) {
@@ -284,6 +296,8 @@ export function ProductCard({
 
   // 5. Price & offer
   const eta = deliveryEtaMinutes || product.deliveryEtaMinutes || 10;
+  const showConfirmedDeliveryEta =
+    mounted && deliveryConfirmed && isServiceable && eta > 0 && !isOutOfStock;
   const hasMrp = product.mrp > product.price;
   const discountPct =
     product.discountPercentage > 0
@@ -302,7 +316,16 @@ export function ProductCard({
   const showTag = !isOutOfStock && (p.is_bestseller || p.is_new);
   const brandName = product.brand || product.category_name || "";
 
-  const productHref = `/product/${product.slug || product.id}${variantId ? `?variantId=${variantId}` : ""}`;
+  const isDefaultVariant =
+    !variantId ||
+    variantId === product.default_variant?.id ||
+    activeVariant?.is_default;
+  const productHref = `/product/${product.slug || product.id}${
+    !isDefaultVariant && variantId ? `?variantId=${variantId}` : ""
+  }`;
+  const productAlt = `${product.name}${unitText ? ` (${unitText})` : ""}${
+    brandName ? ` by ${brandName}` : ""
+  }`;
 
   return (
     <div
@@ -325,8 +348,9 @@ export function ProductCard({
           {shouldShowImage ? (
             <Image
               src={cleanImage}
-              alt={product.name}
+              alt={productAlt}
               fill
+              loading="lazy"
               sizes="(max-width: 640px) 160px, 175px"
               className={`object-cover transition-all duration-500 ${isOutOfStock
                 ? "grayscale opacity-60"
@@ -409,10 +433,16 @@ export function ProductCard({
         {/* WISHLIST HEART (top-right) */}
         <button
           ref={heartRef}
+          type="button"
           onClick={handleWishlist}
+          disabled={isWishPending}
           aria-label={wished ? "Remove from wishlist" : "Add to wishlist"}
           aria-pressed={wished}
-          className="absolute right-1.5 top-1.5 z-20 flex h-6 w-6 cursor-pointer items-center justify-center rounded-full bg-white/95 shadow-sm ring-1 ring-black/5 transition-transform hover:scale-110"
+          className={`absolute right-1.5 top-1.5 z-20 flex h-6 w-6 items-center justify-center rounded-full bg-white/95 shadow-sm ring-1 ring-black/5 transition-transform ${
+            isWishPending
+              ? "cursor-wait opacity-70"
+              : "cursor-pointer hover:scale-110"
+          }`}
         >
           <Heart
             className={`h-3.5 w-3.5 transition-colors duration-200 ${wished ? "fill-red-500 text-red-500" : "text-slate-400"
@@ -429,7 +459,7 @@ export function ProductCard({
       >
         {/* Row 1: delivery time + rating */}
         <div className="flex min-h-[16px] items-center justify-between gap-1">
-          {eta > 0 && !isOutOfStock ? (
+          {showConfirmedDeliveryEta ? (
             <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase leading-none tracking-wide text-slate-700">
               <Timer className="h-3 w-3 shrink-0 text-[#18A818]" />
               {eta} MINS

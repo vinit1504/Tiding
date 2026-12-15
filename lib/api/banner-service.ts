@@ -58,7 +58,10 @@ export class BannerService {
    * Fetch active storefront CMS banners directly from Backend API
    * GET /api/v1/cms/banners?placement=HOME_HERO
    */
-  async getStorefrontBanners(filters: CmsBannerFilters = {}): Promise<CmsBanner[]> {
+  async getStorefrontBanners(
+    filters: CmsBannerFilters = {},
+    nextConfig?: NextFetchRequestConfig
+  ): Promise<CmsBanner[]> {
     const placement = filters.placement || "HOME_HERO";
     const params = new URLSearchParams({
       placement,
@@ -73,7 +76,10 @@ export class BannerService {
 
     try {
       // Customer storefront endpoint: /api/v1/cms/banners
-      const res = await apiClient.get<any>(`${API_ENDPOINTS.CMS.BANNERS}?${params.toString()}`);
+      const res = await apiClient.get<any>(
+        `${API_ENDPOINTS.CMS.BANNERS}?${params.toString()}`,
+        nextConfig ? { next: nextConfig } : undefined
+      );
 
       let bannerList: any[] = [];
       if (Array.isArray(res)) {
