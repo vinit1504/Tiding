@@ -3,15 +3,17 @@
 import { useCallback, useMemo } from "react";
 import { useAtom, useAtomValue } from "jotai";
 import {
+  guestWishlistIdsAtom,
   wishlistIdsAtom,
+  wishlistProductIdsAtom,
   wishlistItemIdMapAtom,
-  wishlistCountAtom,
+  wishlistPendingIdsAtom,
+  wishlistServerCountAtom,
+  wishlistSyncStatusAtom,
   customerWishlistItemsAtom,
 } from "@/stores/wishlist-atom";
 import {
   useWishlistIdsQuery,
-  useCustomerWishlistQuery,
-  useMyWishlistsQuery,
   useAddToWishlistMutation,
   useRemoveFromWishlistMutation,
   useUpdateWishlistItemMutation,
@@ -24,19 +26,38 @@ import {
   useDeleteWishlistMutation,
 } from "@/queries/wishlist/use-wishlist-queries";
 import { wishlistService } from "@/lib/api/wishlist-service";
-import { AddWishlistItemPayload, WishlistItem, WishlistPriority } from "@/types/wishlist";
+import {
+  addToGuestWishlistStorage,
+  clearGuestWishlistStorage,
+  removeFromGuestWishlistStorage,
+} from "@/lib/wishlist/guest-wishlist";
+import { syncGuestWishlistOnLogin } from "@/lib/wishlist/sync-wishlist";
+import { AddWishlistItemPayload, WishlistPriority } from "@/types/wishlist";
 import { toast } from "sonner";
-import { authSessionAtom } from "@/stores";
+import { authSessionAtom, userProfileAtom } from "@/stores";
+import { getStoredAccessToken } from "@/lib/auth/token-storage";
 import { flyHeartToHeader } from "@/lib/utils/wishlist-animation";
 
 export function useWishlist() {
-  const [wishlistIds] = useAtom(wishlistIdsAtom);
+  const [guestIds, setGuestIds] = useAtom(guestWishlistIdsAtom);
+  const [authWishlistIds] = useAtom(wishlistIdsAtom);
+  const [authProductIds] = useAtom(wishlistProductIdsAtom);
   const [itemIdMap, setItemIdMap] = useAtom(wishlistItemIdMapAtom);
+  const pendingMap = useAtomValue(wishlistPendingIdsAtom);
+  const syncStatus = useAtomValue(wishlistSyncStatusAtom);
   const [customerItems] = useAtom(customerWishlistItemsAtom);
-  const wishlistCount = useAtomValue(wishlistCountAtom);
+  const serverCount = useAtomValue(wishlistServerCountAtom);
   const session = useAtomValue(authSessionAtom);
+  const user = useAtomValue(userProfileAtom);
 
-  // Background ID sync query for heart icons
+  const storedToken =
+    typeof window !== "undefined" ? getStoredAccessToken() : null;
+  const activeToken = session.token || storedToken;
+  const isAuthenticated =
+    Boolean(activeToken && activeToken !== "token_vinit_default") &&
+    Boolean(session.isAuthenticated || user?.id);
+
+  // Background ID sync query (auto-disabled when guest)
   const idsQuery = useWishlistIdsQuery();
 
   // Mutations
@@ -51,6 +72,17 @@ export function useWishlist() {
   const createWishlistMutation = useCreateWishlistMutation();
   const deleteWishlistMutation = useDeleteWishlistMutation();
 
+  const wishlistIds = isAuthenticated ? authWishlistIds : guestIds;
+
+  const wishlistCount = useMemo(() => {
+    if (!isAuthenticated) {
+      return guestIds.length;
+    }
+    if (typeof serverCount === "number") return serverCount;
+    if (customerItems.length > 0) return customerItems.length;
+    return authProductIds.length;
+  }, [isAuthenticated, guestIds.length, serverCount, customerItems.length, authProductIds.length]);
+
   const idSet = useMemo(() => new Set(wishlistIds), [wishlistIds]);
 
   /**
@@ -58,15 +90,30 @@ export function useWishlist() {
    */
   const isWishlisted = useCallback(
     (productId?: string, variantId?: string): boolean => {
+      if (!isAuthenticated) {
+        return Boolean(productId && idSet.has(productId));
+      }
       if (variantId && idSet.has(variantId)) return true;
       if (productId && idSet.has(productId)) return true;
       return false;
     },
-    [idSet]
+    [idSet, isAuthenticated]
   );
 
   /**
-   * Finds the wishlistItemId if already saved
+   * Check whether a wishlist API operation is currently in flight for this product/variant
+   */
+  const isItemPending = useCallback(
+    (productId?: string, variantId?: string): boolean => {
+      if (productId && pendingMap[productId]) return true;
+      if (variantId && pendingMap[variantId]) return true;
+      return false;
+    },
+    [pendingMap]
+  );
+
+  /**
+   * Finds the wishlistItemId if already saved (authenticated)
    */
   const getWishlistItemId = useCallback(
     (productId?: string, variantId?: string): string | undefined => {
@@ -85,7 +132,7 @@ export function useWishlist() {
   );
 
   /**
-   * Add item to wishlist with optional priorities & notifications
+   * Add item to wishlist (guest localStorage or authenticated backend)
    */
   const addToWishlist = useCallback(
     async (
@@ -102,6 +149,24 @@ export function useWishlist() {
         triggerElement?: HTMLElement | null;
       }
     ) => {
+      if (!product?.id) return;
+
+      if (!isAuthenticated) {
+        const { ids, added } = addToGuestWishlistStorage(product.id);
+        setGuestIds(ids);
+        if (added) {
+          if (options?.triggerElement) {
+            flyHeartToHeader(options.triggerElement);
+          }
+          toast.success(
+            product.name ? `Added ${product.name} to wishlist!` : "Added to wishlist!"
+          );
+        }
+        return;
+      }
+
+      if (isItemPending(product.id, product.variantId)) return;
+
       try {
         if (options?.triggerElement) {
           flyHeartToHeader(options.triggerElement);
@@ -120,18 +185,31 @@ export function useWishlist() {
         toast.success(
           product.name ? `Added ${product.name} to wishlist!` : "Added to wishlist!"
         );
-      } catch (err: any) {
-        toast.error(err?.message || "Failed to add to wishlist");
+      } catch {
+        // Error toast and state rollback handled in useAddToWishlistMutation.onError
       }
     },
-    [addMutation]
+    [isAuthenticated, setGuestIds, isItemPending, addMutation]
   );
 
   /**
-   * Remove item from wishlist
+   * Remove item from wishlist (guest localStorage or authenticated backend)
    */
   const removeFromWishlist = useCallback(
     async (productId?: string, variantId?: string, customItemId?: string) => {
+      if (!isAuthenticated) {
+        const targetId = productId || customItemId;
+        if (!targetId) return;
+        const { ids, removed } = removeFromGuestWishlistStorage(targetId);
+        setGuestIds(ids);
+        if (removed) {
+          toast.success("Removed from wishlist");
+        }
+        return;
+      }
+
+      if (isItemPending(productId, variantId)) return;
+
       let resolvedItemId = customItemId || getWishlistItemId(productId, variantId);
 
       // If we don't have the wishlist item row ID in memory, query customer's wishlist items
@@ -161,35 +239,28 @@ export function useWishlist() {
         }
       }
 
-      if (!resolvedItemId) {
-        // Fallback: try optimistic remove using productId or variantId
-        if (productId || variantId) {
-          try {
-            await removeMutation.mutateAsync({
-              itemId: (variantId || productId)!,
-              productId,
-              variantId,
-            });
-            toast.success("Removed from wishlist");
-          } catch (err: any) {
-            toast.error(err?.message || "Failed to remove from wishlist");
-          }
-        }
-        return;
-      }
+      const targetDeleteId = resolvedItemId || productId || variantId;
+      if (!targetDeleteId) return;
 
       try {
         await removeMutation.mutateAsync({
-          itemId: resolvedItemId,
+          itemId: targetDeleteId,
           productId,
           variantId,
         });
         toast.success("Removed from wishlist");
-      } catch (err: any) {
-        toast.error(err?.message || "Failed to remove from wishlist");
+      } catch {
+        // Error toast and state rollback handled in useRemoveFromWishlistMutation.onError
       }
     },
-    [getWishlistItemId, removeMutation, setItemIdMap]
+    [
+      isAuthenticated,
+      setGuestIds,
+      isItemPending,
+      getWishlistItemId,
+      removeMutation,
+      setItemIdMap,
+    ]
   );
 
   /**
@@ -204,6 +275,9 @@ export function useWishlist() {
       },
       triggerElement?: HTMLElement | null
     ) => {
+      if (!product?.id) return;
+      if (isAuthenticated && isItemPending(product.id, product.variantId)) return;
+
       const currentlySaved = isWishlisted(product.id, product.variantId);
 
       if (currentlySaved) {
@@ -212,8 +286,21 @@ export function useWishlist() {
         await addToWishlist(product, { triggerElement });
       }
     },
-    [isWishlisted, removeFromWishlist, addToWishlist]
+    [isAuthenticated, isItemPending, isWishlisted, removeFromWishlist, addToWishlist]
   );
+
+  /**
+   * Clear wishlist (guest localStorage or authenticated backend)
+   */
+  const clearWishlist = useCallback(async () => {
+    if (!isAuthenticated) {
+      clearGuestWishlistStorage();
+      setGuestIds([]);
+      toast.success("Wishlist cleared");
+      return;
+    }
+    return await clearMutation.mutateAsync();
+  }, [isAuthenticated, setGuestIds, clearMutation]);
 
   /**
    * Move single item to customer cart
@@ -236,28 +323,31 @@ export function useWishlist() {
   );
 
   return {
+    isAuthenticated,
     wishlistIds,
+    guestWishlistIds: guestIds,
     wishlistCount,
     customerItems,
+    syncStatus,
     isWishlisted,
+    isItemPending,
     getWishlistItemId,
     addToWishlist,
     removeFromWishlist,
     toggleWishlist,
+    syncGuestWishlist: syncGuestWishlistOnLogin,
     moveToCart,
     moveAllToCart,
-    clearWishlist: clearMutation.mutateAsync,
+    clearWishlist,
     updateItem: updateMutation.mutateAsync,
     shareWishlist: shareMutation.mutateAsync,
     setDefaultWishlist: setDefaultMutation.mutateAsync,
     createWishlist: createWishlistMutation.mutateAsync,
     deleteWishlist: deleteWishlistMutation.mutateAsync,
-    // Status
-    isAdding: addMutation.isPending,
-    isRemoving: removeMutation.isPending,
-    isMovingToCart: moveToCartMutation.isPending,
-    isMovingAllToCart: moveAllToCartMutation.isPending,
-    isAuthenticated: !!session?.isAuthenticated,
-    refetchIds: idsQuery.refetch,
+    isLoadingIds: idsQuery.isLoading,
+    isMutating:
+      addMutation.isPending ||
+      removeMutation.isPending ||
+      clearMutation.isPending,
   };
 }

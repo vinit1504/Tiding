@@ -43,9 +43,10 @@ export function ProductGallery({
         {currentImage && !imageError ? (
           <Image
             src={currentImage}
-            alt={productName}
+            alt={`${productName} - image ${activeImg + 1}`}
             fill
-            priority
+            loading="eager"
+            fetchPriority="high"
             unoptimized={currentImage.includes("localhost")}
             sizes="(max-width: 1024px) 100vw, 480px"
             className={`object-contain p-3 transition-opacity duration-200 ${
@@ -82,8 +83,9 @@ export function ProductGallery({
             >
               <Image
                 src={src}
-                alt={`${productName} thumbnail ${i + 1}`}
+                alt={`${productName} view ${i + 1}`}
                 fill
+                loading="lazy"
                 unoptimized={src.includes("localhost")}
                 sizes="64px"
                 className="object-contain p-1"

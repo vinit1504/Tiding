@@ -1,17 +1,26 @@
 import React from "react";
-import { SITE_CONFIG } from "@/lib/constants/site-config";
-import { Award, Zap, ShieldCheck, Heart } from "lucide-react";
+import { Award, Zap, ShieldCheck } from "lucide-react";
 import type { Metadata } from "next";
+import { buildPageMetadata } from "@/lib/seo/metadata";
+import { BreadcrumbJsonLd } from "@/components/seo/breadcrumb-json-ld";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "About Us - Farm-to-Fork Quick Commerce",
   description:
     "Learn how Tiding delivers farm fresh vegetables, fruits, and daily grocery staples directly from local farmers to your kitchen with express delivery.",
-};
+  path: "/about",
+});
 
 export default function AboutPage() {
   return (
-    <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-10">
+    <>
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "/" },
+          { name: "About Us", url: "/about" },
+        ]}
+      />
+      <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-10">
       <div className="text-center space-y-3">
         <span className="rounded-full bg-[#18A818]/15 px-3 py-1 text-xs font-bold text-[#18A818]">
           Our Mission
@@ -55,6 +64,7 @@ export default function AboutPage() {
           </p>
         </div>
       </div>
-    </div>
+      </div>
+    </>
   );
 }

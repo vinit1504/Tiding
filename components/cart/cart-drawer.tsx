@@ -24,6 +24,7 @@ import {
   Copy,
   Check,
   Percent,
+  MapPin,
 } from "lucide-react";
 import {
   Drawer,
@@ -36,10 +37,16 @@ import {
   DrawerClose,
 } from "@/components/ui/drawer";
 import { Button } from "@/components/ui/button";
-import { isCartDrawerOpenAtom, deliveryLocationAtom, activeCouponsAtom } from "@/stores";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  isCartDrawerOpenAtom,
+  isLocationModalOpenAtom,
+  activeCouponsAtom,
+} from "@/stores";
 import { formatCurrency } from "@/lib/utils";
 import { useCart } from "@/hooks/use-cart";
 import { useAuth } from "@/hooks/use-auth";
+import { useStoreContext } from "@/hooks/use-store-context";
 import { toast } from "sonner";
 import { CheckoutValidationWarning } from "@/types/cart";
 import { CouponSheet } from "@/components/cart/coupon-sheet";
@@ -49,9 +56,19 @@ import { InventoryValidationModal } from "@/components/cart/inventory-validation
 export function CartDrawer() {
   const router = useRouter();
   const [isOpen, setIsOpen] = useAtom(isCartDrawerOpenAtom);
-  const location = useAtomValue(deliveryLocationAtom);
+  const setIsLocationModalOpen = useSetAtom(isLocationModalOpenAtom);
   const setActiveCoupons = useSetAtom(activeCouponsAtom);
   const { isAuthenticated, openLogin } = useAuth();
+  const {
+    selectedLocation: location,
+    selectedStoreId,
+    selectedStoreName,
+    locationSelected,
+    isServiceable,
+    deliveryConfirmed,
+    storeResolutionLoading,
+    canCheckout,
+  } = useStoreContext();
 
   const {
     items,
@@ -162,8 +179,31 @@ export function CartDrawer() {
     await estimateShipping(pincodeInput.trim());
   };
 
+  const hasUnavailableItems = items.some(
+    (it) => it.maxStock !== undefined && it.maxStock <= 0
+  );
+  const checkoutDisabledReason = storeResolutionLoading
+    ? "Checking delivery availability for your location..."
+    : !locationSelected
+      ? "Please select your delivery location to proceed to checkout."
+      : !isServiceable || !deliveryConfirmed || !selectedStoreId
+        ? "Sorry, delivery is not available at this location."
+        : hasUnavailableItems
+          ? "Remove out-of-stock items before proceeding to checkout."
+          : null;
+  const isCheckoutDisabled = !canCheckout || hasUnavailableItems || storeResolutionLoading;
+
   // Handle checkout pre-flight integrity check
   const handleProceedToCheckout = async () => {
+    if (isCheckoutDisabled) {
+      toast.error(checkoutDisabledReason || "Checkout is currently unavailable.");
+      if (!locationSelected || !isServiceable) {
+        setIsOpen(false);
+        setIsLocationModalOpen(true);
+      }
+      return;
+    }
+
     // If not authenticated, require login first
     if (!isAuthenticated) {
       toast.info("Please log in to proceed to checkout", {
@@ -319,25 +359,75 @@ export function CartDrawer() {
           {/* TAB 1: ACTIVE BASKET ITEMS */}
           {activeTab === "cart" && (
             <>
-              {/* Delivery ETA & Dark Store Reassurance Card */}
-              <div className="flex items-center justify-between rounded-xl bg-[#18A818]/10 border border-[#18A818]/25 p-3 text-xs">
-                <div className="flex items-center gap-2">
-                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#18A818] text-white">
-                    <Clock className="h-4 w-4" />
+              {/* Delivery ETA & Location Status Card */}
+              {locationSelected && isServiceable && deliveryConfirmed ? (
+                <div className="flex items-center justify-between rounded-xl bg-[#18A818]/10 border border-[#18A818]/25 p-3 text-xs">
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#18A818] text-white">
+                      <Clock className="h-4 w-4" />
+                    </div>
+                    <div>
+                      <p className="font-normal text-[#18A818]">
+                        Delivery in {location.deliveryEtaMinutes || 10} mins
+                      </p>
+                      <p className="text-[11px] font-normal text-[var(--text-secondary)]">
+                        From {selectedStoreName || location.darkStoreName || "Confirmed Store"}
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="font-normal text-[#18A818]">
-                      Delivery in {location.deliveryEtaMinutes || 10} mins
-                    </p>
-                    <p className="text-[11px] font-normal text-[var(--text-secondary)]">
-                      From {location.darkStoreName || "Express Hub"}
-                    </p>
-                  </div>
+                  <span className="text-[10px] font-normal uppercase tracking-wider text-[#18A818] bg-white dark:bg-neutral-900 px-2 py-0.5 rounded-full border border-[#18A818]/30">
+                    INSTANT DELIVERY
+                  </span>
                 </div>
-                <span className="text-[10px] font-normal uppercase tracking-wider text-[#18A818] bg-white dark:bg-neutral-900 px-2 py-0.5 rounded-full border border-[#18A818]/30">
-                  INSTANT DELIVERY
-                </span>
-              </div>
+              ) : (
+                <div
+                  className={`flex items-center justify-between gap-2 rounded-xl border p-3 text-xs ${
+                    locationSelected && !isServiceable
+                      ? "bg-rose-500/10 border-rose-500/30"
+                      : "bg-amber-500/10 border-amber-500/30"
+                  }`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-white ${
+                        locationSelected && !isServiceable ? "bg-rose-500" : "bg-amber-500"
+                      }`}
+                    >
+                      <MapPin className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <p
+                        className={`font-normal truncate ${
+                          locationSelected && !isServiceable
+                            ? "text-rose-700 dark:text-rose-300"
+                            : "text-amber-800 dark:text-amber-300"
+                        }`}
+                      >
+                        {locationSelected && !isServiceable
+                          ? "Delivery unavailable"
+                          : "Select your delivery location"}
+                      </p>
+                      <p className="text-[11px] font-normal text-[var(--text-secondary)] truncate">
+                        {locationSelected && !isServiceable
+                          ? "Sorry, delivery is not available at this location."
+                          : "Delivery availability is not confirmed yet."}
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setIsOpen(false);
+                      setIsLocationModalOpen(true);
+                    }}
+                    className="h-7 shrink-0 text-[11px] font-normal cursor-pointer"
+                  >
+                    {locationSelected ? "Change" : "Select"}
+                  </Button>
+                </div>
+              )}
 
               {/* Free Delivery Goal Tracker */}
               {bill.amountNeededForFreeDelivery > 0 ? (
@@ -369,7 +459,36 @@ export function CartDrawer() {
               )}
 
               {/* Items List */}
-              {items.length > 0 ? (
+              {items.length === 0 && isSyncing ? (
+                <div className="space-y-3" aria-busy="true" aria-label="Loading cart items">
+                  <Skeleton className="h-3.5 w-36 rounded mx-1" />
+                  <div className="divide-y divide-[var(--border-light)] rounded-xl border border-[var(--border)] bg-[var(--surface)] overflow-hidden">
+                    {[1, 2, 3].map((idx) => (
+                      <div key={idx} className="p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-3">
+                          <Skeleton className="h-14 w-14 rounded-lg shrink-0" />
+                          <div className="flex-1 space-y-1.5">
+                            <Skeleton className="h-3.5 w-3/4 rounded" />
+                            <Skeleton className="h-3 w-16 rounded" />
+                            <Skeleton className="h-3.5 w-14 rounded" />
+                          </div>
+                          <Skeleton className="h-7 w-20 rounded-lg shrink-0" />
+                        </div>
+                        <div className="flex justify-end gap-3 pt-1 border-t border-[var(--border-light)]">
+                          <Skeleton className="h-3 w-20 rounded" />
+                          <Skeleton className="h-3 w-14 rounded" />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5 space-y-2.5">
+                    <Skeleton className="h-4 w-32 rounded" />
+                    <Skeleton className="h-3 w-full rounded" />
+                    <Skeleton className="h-3 w-5/6 rounded" />
+                    <Skeleton className="h-5 w-full rounded pt-1" />
+                  </div>
+                </div>
+              ) : items.length > 0 ? (
                 <div className="space-y-3">
                   <p className="text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider px-1">
                     Your Basket Items ({cartCount})
@@ -948,9 +1067,10 @@ export function CartDrawer() {
                 </Button>
                 <Button
                   onClick={handleProceedToCheckout}
-                  disabled={isValidating}
+                  disabled={isValidating || isCheckoutDisabled}
+                  title={checkoutDisabledReason || undefined}
                   size="sm"
-                  className="bg-[#0c831f] hover:bg-[#0a6f1a] text-white flex-1 flex items-center justify-center gap-2 font-normal shadow-md h-10 cursor-pointer"
+                  className="bg-[#0c831f] hover:bg-[#0a6f1a] text-white flex-1 flex items-center justify-center gap-2 font-normal shadow-md h-10 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isValidating ? (
                     <>

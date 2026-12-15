@@ -9,15 +9,20 @@ import {
   authSessionAtom,
   cartItemsAtom,
   savedForLaterItemsAtom,
+  guestWishlistIdsAtom,
   wishlistProductIdsAtom,
   wishlistVariantIdsAtom,
   wishlistItemIdMapAtom,
+  wishlistPendingIdsAtom,
+  wishlistSyncStatusAtom,
+  activeWishlistAtom,
   customerWishlistItemsAtom,
   wishlistServerCountAtom,
   serverCartSummaryAtom,
   appliedCouponAtom,
   checkoutValidationAtom,
 } from "@/stores";
+import { readGuestWishlist } from "@/lib/wishlist/guest-wishlist";
 
 let isClearing = false;
 
@@ -63,6 +68,7 @@ export function clearAllUserSessionData(): void {
     }
 
     // 5. Reset Jotai atoms in memory to clean initial state
+    // (never copy authenticated user's wishlist into guestWishlist)
     try {
       const store = getDefaultStore();
       store.set(userProfileAtom, null);
@@ -72,8 +78,12 @@ export function clearAllUserSessionData(): void {
       store.set(wishlistProductIdsAtom, []);
       store.set(wishlistVariantIdsAtom, []);
       store.set(wishlistItemIdMapAtom, {});
+      store.set(wishlistPendingIdsAtom, {});
+      store.set(wishlistSyncStatusAtom, "idle");
+      store.set(activeWishlistAtom, null);
       store.set(customerWishlistItemsAtom, []);
       store.set(wishlistServerCountAtom, null);
+      store.set(guestWishlistIdsAtom, readGuestWishlist());
       store.set(serverCartSummaryAtom, null);
       store.set(appliedCouponAtom, null);
       store.set(checkoutValidationAtom, null);
@@ -124,6 +134,9 @@ export function prepareForNewUserSession(): void {
     store.set(wishlistProductIdsAtom, []);
     store.set(wishlistVariantIdsAtom, []);
     store.set(wishlistItemIdMapAtom, {});
+    store.set(wishlistPendingIdsAtom, {});
+    store.set(wishlistSyncStatusAtom, "idle");
+    store.set(activeWishlistAtom, null);
     store.set(customerWishlistItemsAtom, []);
     store.set(wishlistServerCountAtom, null);
   } catch {

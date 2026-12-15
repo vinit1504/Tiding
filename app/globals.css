@@ -163,6 +163,38 @@ input:focus-visible {
   }
 }
 
+/* Smooth Skeleton Shimmer */
+@keyframes skeletonShimmer {
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.tiding-skeleton {
+  position: relative;
+  overflow: hidden;
+}
+
+.tiding-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.55),
+    transparent
+  );
+  animation: skeletonShimmer 1.5s infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tiding-skeleton::after {
+    animation: none;
+  }
+}
+
 @keyframes drawerSlideOutRight {
   from {
     transform: translate3d(0, 0, 0);

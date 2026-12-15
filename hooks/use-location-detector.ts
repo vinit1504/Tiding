@@ -3,9 +3,9 @@
 import { useState, useCallback } from "react";
 import { useAtom } from "jotai";
 import { persistentLocationAtom, hasUserSetLocationAtom } from "@/stores";
-import { getStoredAccessToken } from "@/lib/auth/token-storage";
 import { DeliveryLocation } from "@/types/location";
 import { locationService } from "@/lib/api/location-service";
+import { useStoreContext } from "@/hooks/use-store-context";
 import { toast } from "sonner";
 
 export interface Address {
@@ -30,6 +30,7 @@ export interface LocationState {
 export function useLocationDetector() {
   const [, setGlobalLocation] = useAtom(persistentLocationAtom);
   const [, setHasUserSetLocation] = useAtom(hasUserSetLocationAtom);
+  const { resolveAndSelectLocation } = useStoreContext();
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -186,6 +187,14 @@ export function useLocationDetector() {
         setGlobalLocation(deliveryLoc);
         setHasUserSetLocation(true);
 
+        await resolveAndSelectLocation({
+          latitude: location.latitude,
+          longitude: location.longitude,
+          address: deliveryLoc.formattedAddress,
+          pincode: deliveryLoc.pincode || undefined,
+          location: deliveryLoc,
+        }).catch(() => {});
+
         setLocation({
           ...location,
           isUserConfirmed: true,
@@ -203,7 +212,7 @@ export function useLocationDetector() {
         setLoading(false);
       }
     },
-    [location, setGlobalLocation, setHasUserSetLocation]
+    [location, setGlobalLocation, setHasUserSetLocation, resolveAndSelectLocation]
   );
 
   return {

@@ -3,7 +3,10 @@ import { API_ENDPOINTS } from "@/lib/constants/api-endpoints";
 import {
   FindStoresByPincodeParams,
   FindStoresByPincodeResult,
+  InitialStoreContextResponse,
   PincodeStoreItem,
+  ResolveStoreLocationPayload,
+  ResolveStoreLocationResponse,
   StoreAddressInfo,
   StoreDetail,
 } from "@/types/store";
@@ -188,6 +191,270 @@ export class StoreService {
         .filter((s): s is PincodeStoreItem => Boolean(s));
     } catch {
       return [];
+    }
+  }
+
+  /**
+   * 5. GET /api/v1/store/initial-context
+   * Fetches configured default browsing store without hardcoding any store UUID.
+   */
+  async getInitialContext(
+    nextConfig?: NextFetchRequestConfig
+  ): Promise<InitialStoreContextResponse | null> {
+    const parseInitial = (raw: any): InitialStoreContextResponse | null => {
+      if (!raw || typeof raw !== "object") return null;
+      const root = raw.data !== undefined ? raw.data : raw;
+      const storeObj =
+        root.browsingStore ||
+        root.defaultStore ||
+        root.store ||
+        (root.id || root.storeId || root.store_id ? root : null);
+
+      const browsingStoreId =
+        root.browsingStoreId ||
+        root.defaultStoreId ||
+        root.browsing_store_id ||
+        root.default_store_id ||
+        storeObj?.id ||
+        storeObj?.storeId ||
+        storeObj?.store_id ||
+        null;
+
+      if (!browsingStoreId) return null;
+
+      const browsingStoreName =
+        root.browsingStoreName ||
+        root.defaultStoreName ||
+        root.browsing_store_name ||
+        root.default_store_name ||
+        storeObj?.name ||
+        storeObj?.storeName ||
+        storeObj?.store_name ||
+        "Default Store";
+
+      const addr = storeObj?.address ?? root.address ?? null;
+      return {
+        browsingStoreId: String(browsingStoreId),
+        browsingStoreName: String(browsingStoreName),
+        browsingStoreCode: storeObj?.code || root.code,
+        browsingStoreAddress:
+          storeObj?.formatted_address ||
+          (addr ? formatStoreAddress(addr) : undefined),
+        locationSelected: false,
+        selectedStoreId: null,
+        isServiceable: false,
+        deliveryConfirmed: false,
+      };
+    };
+
+    const reqOpts = nextConfig ? { next: nextConfig } : undefined;
+
+    try {
+      const res = await apiClient.get<any>(API_ENDPOINTS.STORE.INITIAL_CONTEXT, reqOpts);
+      const parsed = parseInitial(res);
+      if (parsed) return parsed;
+    } catch (err: any) {
+      if (err?.status !== 404) {
+        // Continue to safe store list fallback below
+      }
+    }
+
+    // Secondary fallback if mounted under /stores/initial-context
+    try {
+      const res = await apiClient.get<any>("/stores/initial-context", reqOpts);
+      const parsed = parseInitial(res);
+      if (parsed) return parsed;
+    } catch {
+      // ignore
+    }
+
+    // Last resort: query public active stores list dynamically (never hardcode UUID)
+    const stores = await this.getStores({ page: 1, limit: 1 });
+    if (stores.length > 0) {
+      return {
+        browsingStoreId: stores[0].id,
+        browsingStoreName: stores[0].name,
+        browsingStoreCode: stores[0].code,
+        browsingStoreAddress: stores[0].formatted_address,
+        locationSelected: false,
+        selectedStoreId: null,
+        isServiceable: false,
+        deliveryConfirmed: false,
+      };
+    }
+
+    return null;
+  }
+
+  /**
+   * 6. POST /api/v1/store/resolve-location
+   * Resolves actual serviceable store for a user-selected location.
+   */
+  async resolveLocation(
+    payload: ResolveStoreLocationPayload
+  ): Promise<ResolveStoreLocationResponse> {
+    const body: Record<string, any> = {};
+    if (typeof payload.latitude === "number" && Number.isFinite(payload.latitude)) {
+      body.latitude = payload.latitude;
+    }
+    if (typeof payload.longitude === "number" && Number.isFinite(payload.longitude)) {
+      body.longitude = payload.longitude;
+    }
+    if (payload.address?.trim()) {
+      body.address = payload.address.trim();
+    }
+    if (payload.pincode?.trim()) {
+      body.pincode = payload.pincode.trim();
+    }
+    if (payload.pincode_id?.trim()) {
+      body.pincode_id = payload.pincode_id.trim();
+    }
+    if (payload.area_id?.trim()) {
+      body.area_id = payload.area_id.trim();
+    }
+
+    const parseResolve = (raw: any): ResolveStoreLocationResponse => {
+      const root = raw?.data !== undefined ? raw.data : raw;
+      if (!root || typeof root !== "object") {
+        return {
+          selectedStoreId: null,
+          selectedStoreName: null,
+          isServiceable: false,
+          deliveryConfirmed: false,
+          deliveryEtaMinutes: 0,
+          message: "Sorry, delivery is not available at this location.",
+        };
+      }
+
+      const storeObj =
+        root.selectedStore ||
+        root.store ||
+        (root.id || root.storeId || root.store_id ? root : null);
+
+      const rawStoreId =
+        root.selectedStoreId ??
+        root.selected_store_id ??
+        root.storeId ??
+        root.store_id ??
+        storeObj?.id ??
+        storeObj?.storeId ??
+        storeObj?.store_id ??
+        null;
+
+      const delivery = root.delivery;
+
+      const isServiceable =
+        root.isServiceable !== undefined
+          ? Boolean(root.isServiceable)
+          : root.is_serviceable !== undefined
+          ? Boolean(root.is_serviceable)
+          : root.serviceable !== undefined
+          ? Boolean(root.serviceable)
+          : Boolean(
+              rawStoreId &&
+                (delivery ||
+                  !storeObj?.status ||
+                  storeObj?.status === "ACTIVE")
+            );
+
+      const deliveryConfirmed =
+        root.deliveryConfirmed !== undefined
+          ? Boolean(root.deliveryConfirmed)
+          : root.delivery_confirmed !== undefined
+          ? Boolean(root.delivery_confirmed)
+          : isServiceable;
+
+      const etaRaw =
+        delivery?.delivery_time_minutes ??
+        delivery?.deliveryTimeMinutes ??
+        root.deliveryEtaMinutes ??
+        root.delivery_eta_minutes ??
+        root.estimatedDeliveryMinutes ??
+        storeObj?.settings?.preparation_time_minutes ??
+        root.etaMinutes ??
+        root.eta;
+
+      const deliveryEtaMinutes =
+        typeof etaRaw === "number" && Number.isFinite(etaRaw) && etaRaw > 0
+          ? etaRaw
+          : Number(etaRaw) > 0
+          ? Number(etaRaw)
+          : isServiceable
+          ? 12
+          : 0;
+
+      const distanceRaw =
+        delivery?.distance_km ??
+        delivery?.distance ??
+        root.distanceKm ??
+        root.distance_km ??
+        root.distance;
+
+      const distanceKm =
+        distanceRaw !== undefined &&
+        distanceRaw !== null &&
+        !Number.isNaN(Number(distanceRaw))
+          ? Number(distanceRaw)
+          : undefined;
+
+      const addr = storeObj?.address ?? root.storeAddress ?? root.store_address;
+
+      return {
+        selectedStoreId: isServiceable && rawStoreId ? String(rawStoreId) : null,
+        selectedStoreName:
+          isServiceable && (root.selectedStoreName || storeObj?.name || storeObj?.storeName || storeObj?.store_name)
+            ? String(
+                root.selectedStoreName ||
+                  storeObj?.name ||
+                  storeObj?.storeName ||
+                  storeObj?.store_name
+              )
+            : null,
+        selectedStoreAddress:
+          typeof addr === "string"
+            ? addr
+            : addr
+            ? formatStoreAddress(addr)
+            : storeObj?.formatted_address || undefined,
+        storeCode: storeObj?.code || root.storeCode,
+        storeType: storeObj?.store_type || root.storeType,
+        isServiceable,
+        deliveryConfirmed,
+        deliveryEtaMinutes,
+        distanceKm,
+        message:
+          root.message ||
+          (!isServiceable
+            ? "Sorry, delivery is not available at this location."
+            : undefined),
+        raw: root,
+      };
+    };
+
+    try {
+      const res = await apiClient.post<any>(API_ENDPOINTS.STORE.RESOLVE_LOCATION, body);
+      return parseResolve(res);
+    } catch (err: any) {
+      // Fallback to /stores/resolve-delivery if backend mounts resolution there
+      if (err?.status === 404 || err?.status === 400) {
+        try {
+          const res = await apiClient.post<any>(API_ENDPOINTS.STORES.RESOLVE_DELIVERY, body);
+          return parseResolve(res);
+        } catch (fallbackErr: any) {
+          if (fallbackErr?.status === 404) {
+            return {
+              selectedStoreId: null,
+              selectedStoreName: null,
+              isServiceable: false,
+              deliveryConfirmed: false,
+              deliveryEtaMinutes: 0,
+              message: "Sorry, delivery is not available at this location.",
+            };
+          }
+          throw fallbackErr;
+        }
+      }
+      throw err;
     }
   }
 }

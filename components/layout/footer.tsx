@@ -35,8 +35,8 @@ const USEFUL_LINKS = [
     { label: "Resources", href: "/faq" },
   ],
   [
-    { label: "Recipes", href: "/category/fruits-vegetables", prefetch: false },
-    { label: "Bistro", href: "/category/dairy-breakfast", prefetch: false },
+    { label: "Recipes", href: "/category/vegetables-fruits", prefetch: false },
+    { label: "Bistro", href: "/category/dairy-bread-eggs", prefetch: false },
     { label: "District", href: "/delivery-areas" },
     { label: "Ambulance", href: "/about" },
     { label: "Feeding Hope", href: "/about" },
@@ -47,13 +47,13 @@ const USEFUL_LINKS = [
 // Config Data for Categories (3 Columns)
 const CATEGORIES = [
   [
-    { label: "Vegetables & Fruits", href: "/category/fruits-vegetables" },
-    { label: "Dairy, Bread & Eggs", href: "/category/dairy-breakfast" },
+    { label: "Vegetables & Fruits", href: "/category/vegetables-fruits" },
+    { label: "Dairy, Bread & Eggs", href: "/category/dairy-bread-eggs" },
     { label: "Atta, Rice & Dal", href: "/category/atta-rice-dal" },
     { label: "Bakery & Biscuits", href: "/category/bakery-biscuits" },
     { label: "Snacks & Munchies", href: "/category/snacks-munchies" },
     { label: "Drinks & Juices", href: "/category/cold-drinks-juices" },
-    { label: "Tea, Coffee & Drinks", href: "/category/tea-coffee-milk-drinks" },
+    { label: "Tea, Coffee & Drinks", href: "/category/tea-coffee-health-drinks" },
     { label: "Instant Food", href: "/category/breakfast-instant-food" },
     { label: "Sweets & Chocolates", href: "/category/sweet-tooth" },
     { label: "Oil, Ghee & Masala", href: "/category/atta-rice-dal" },
@@ -188,7 +188,7 @@ export function Footer() {
                 Categories
               </h3>
               <Link
-                href="/search"
+                href="/categories"
                 className="group flex items-center gap-0.5 rounded-full bg-[var(--primary-light)] px-3 py-1 text-xs font-semibold text-[var(--primary)] transition-all hover:bg-[var(--primary)] hover:text-white sm:text-sm"
               >
                 see all <ArrowUpRight className="h-3.5 w-3.5 transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />

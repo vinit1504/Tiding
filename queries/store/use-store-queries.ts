@@ -6,9 +6,19 @@ import { QUERY_KEYS } from "@/queries/query-keys";
 import {
   FindStoresByPincodeParams,
   FindStoresByPincodeResult,
+  InitialStoreContextResponse,
   PincodeStoreItem,
   StoreDetail,
 } from "@/types/store";
+
+export function useInitialStoreContextQuery() {
+  return useQuery<InitialStoreContextResponse | null>({
+    queryKey: QUERY_KEYS.STORES.INITIAL_CONTEXT(),
+    queryFn: () => storeService.getInitialContext(),
+    staleTime: 1000 * 60 * 10, // 10 minutes
+    retry: 1,
+  });
+}
 
 export function useStoreDetailsQuery(storeId?: string | null) {
   return useQuery<StoreDetail | null>({

@@ -2,11 +2,13 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import Image from "next/image";
+import Link from "next/link";
 import { CatalogSubcategory } from "@/types/catalog";
 import { cn } from "@/lib/utils";
 import { getCategoryFallbackMeta, sanitizeImageUrl } from "@/lib/utils/image-fallback";
 
 interface SubcategorySidebarProps {
+  categorySlug?: string;
   subcategories: CatalogSubcategory[];
   selectedSubcategoryId?: string;
   onSelectSubcategory: (subcategoryId: string, slug: string) => void;
@@ -18,10 +20,12 @@ interface SubcategorySidebarProps {
 }
 
 function SubcategoryItemButton({
+  categorySlug,
   sub,
   isSelected,
   onSelect,
 }: {
+  categorySlug?: string;
   sub: CatalogSubcategory;
   isSelected: boolean;
   onSelect: () => void;
@@ -30,10 +34,17 @@ function SubcategoryItemButton({
   const fallback = getCategoryFallbackMeta(sub.name, sub.slug);
   const cleanImage = sanitizeImageUrl(sub.image_url);
   const shouldShowImage = cleanImage && !hasError;
+  const href = categorySlug
+    ? `/category/${categorySlug}?sub=${encodeURIComponent(sub.slug || sub.id)}`
+    : `?sub=${encodeURIComponent(sub.slug || sub.id)}`;
 
   return (
-    <button
-      onClick={onSelect}
+    <Link
+      href={href}
+      onClick={(e) => {
+        e.preventDefault();
+        onSelect();
+      }}
       title={sub.name}
       className={cn(
         "group relative flex flex-col items-center justify-center py-2 px-1 mx-1 rounded-xl transition-all duration-200 cursor-pointer text-center select-none",
@@ -85,7 +96,7 @@ function SubcategoryItemButton({
       >
         {sub.name}
       </span>
-    </button>
+    </Link>
   );
 }
 
@@ -136,6 +147,7 @@ export function SubcategorySidebarSkeleton({ className }: { className?: string }
 }
 
 export function SubcategorySidebar({
+  categorySlug,
   subcategories,
   selectedSubcategoryId,
   onSelectSubcategory,
@@ -207,6 +219,7 @@ export function SubcategorySidebar({
           return (
             <SubcategoryItemButton
               key={sub.id}
+              categorySlug={categorySlug}
               sub={sub}
               isSelected={isSelected}
               onSelect={() => onSelectSubcategory(sub.id, sub.slug)}

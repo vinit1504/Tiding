@@ -91,6 +91,18 @@ export interface WishlistIdsResponse {
   items?: WishlistItem[];
 }
 
+export interface SyncWishlistPayload {
+  productIds: string[];
+}
+
+export interface SyncWishlistResponse {
+  productIds?: string[];
+  variantIds?: string[];
+  items?: WishlistItem[];
+  wishlist?: Wishlist;
+  total?: number;
+}
+
 export interface AddWishlistItemPayload {
   productId: string;
   variantId?: string;
@@ -129,6 +141,7 @@ export interface CustomerWishlistQuery {
   sortBy?: string;
   sortOrder?: "asc" | "desc";
   areaId?: string;
+  storeId?: string;
 }
 
 export interface CustomerWishlistResponse {

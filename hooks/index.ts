@@ -8,3 +8,4 @@ export * from "./use-location-detector";
 export * from "./use-customer-geolocation";
 export * from "./use-location-store";
 export * from "./useCustomerLocation";
+export * from "./use-store-context";

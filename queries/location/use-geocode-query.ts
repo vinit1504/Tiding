@@ -175,18 +175,18 @@ export function useGeocodeQuery(coords?: GeoCoordinates | null) {
       // 1. Resolve store info from backend
       const storeInfo = await resolveDeliveryStoreApi(coords);
 
-      // Local fallback location
+      // Local fallback location (no hardcoded store ID or fake serviceability)
       const fallbackLocation: DeliveryLocation = {
-        area: "HSR Layout, Sector 1",
-        formattedAddress: "HSR Layout, Sector 1, Bengaluru, Karnataka 560102",
-        city: "Bengaluru",
-        state: "Karnataka",
-        pincode: "560102",
+        area: "",
+        formattedAddress: "",
+        city: "",
+        state: "",
+        pincode: "",
         coordinates: coords,
-        deliveryEtaMinutes: storeInfo?.deliveryEtaMinutes || 8,
-        isServiceable: storeInfo ? storeInfo.isServiceable : true,
-        darkStoreId: storeInfo?.storeId || "2a6ba8df-637f-4939-bc17-69ad6832c050",
-        darkStoreName: storeInfo?.storeName || "Tiding Daily - Bopal",
+        deliveryEtaMinutes: storeInfo?.deliveryEtaMinutes || 0,
+        isServiceable: storeInfo ? storeInfo.isServiceable : false,
+        darkStoreId: storeInfo?.storeId,
+        darkStoreName: storeInfo?.storeName,
         storeAddress: storeInfo?.storeAddress,
         storeDistanceKm: storeInfo?.distanceKm,
       };

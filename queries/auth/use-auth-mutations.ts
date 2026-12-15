@@ -5,6 +5,7 @@ import { authService } from "@/lib/auth";
 import { QUERY_KEYS } from "@/queries/query-keys";
 import { useSetAtom } from "jotai";
 import { userProfileAtom, authSessionAtom } from "@/stores";
+import { syncGuestWishlistOnLogin } from "@/lib/wishlist/sync-wishlist";
 
 export function useSendEmailOtpMutation() {
   return useMutation({
@@ -28,6 +29,9 @@ export function useVerifyEmailOtpMutation() {
         isAuthenticated: true,
       });
       queryClient.invalidateQueries({ queryKey: QUERY_KEYS.USER.PROFILE(data.user?.id) });
+      syncGuestWishlistOnLogin().catch((err) => {
+        console.warn("Guest wishlist sync warning:", err);
+      });
     },
   });
 }

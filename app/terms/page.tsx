@@ -1,15 +1,25 @@
 import React from "react";
-import { SITE_CONFIG } from "@/lib/constants/site-config";
 import type { Metadata } from "next";
+import { buildPageMetadata } from "@/lib/seo/metadata";
+import { BreadcrumbJsonLd } from "@/components/seo/breadcrumb-json-ld";
 
-export const metadata: Metadata = {
+export const metadata: Metadata = buildPageMetadata({
   title: "Terms of Service - Conditions of Use",
-  description: "Terms and conditions governing the use of Tiding instant grocery delivery services.",
-};
+  description:
+    "Terms and conditions governing the use of Tiding instant grocery delivery services.",
+  path: "/terms",
+});
 
 export default function TermsPage() {
   return (
-    <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-6 text-xs text-[var(--text-secondary)] leading-relaxed">
+    <>
+      <BreadcrumbJsonLd
+        items={[
+          { name: "Home", url: "/" },
+          { name: "Terms of Service", url: "/terms" },
+        ]}
+      />
+      <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10 space-y-6 text-xs text-[var(--text-secondary)] leading-relaxed">
       <h1 className="text-2xl font-black text-[var(--text-primary)]">
         Terms of Service
       </h1>
@@ -38,5 +48,6 @@ export default function TermsPage() {
         </p>
       </section>
     </div>
+    </>
   );
 }

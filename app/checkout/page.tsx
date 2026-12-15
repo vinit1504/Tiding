@@ -3,13 +3,16 @@
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useAtom, useAtomValue } from "jotai";
+import { useIsFetching } from "@tanstack/react-query";
+import { useAtom, useSetAtom } from "jotai";
+import { QUERY_KEYS } from "@/queries/query-keys";
 import { toast } from "sonner";
-import { ShoppingBag, ArrowLeft } from "lucide-react";
+import { ShoppingBag, ArrowLeft, MapPin } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCart } from "@/hooks/use-cart";
 import { useAuth } from "@/hooks/use-auth";
-import { deliveryLocationAtom, persistentActiveOrderAtom } from "@/stores";
+import { useStoreContext } from "@/hooks/use-store-context";
+import { isLocationModalOpenAtom, persistentActiveOrderAtom } from "@/stores";
 import { loadRazorpayScript } from "@/lib/utils/razorpay";
 import { couponService } from "@/lib/api/coupon-service";
 import {
@@ -45,8 +48,18 @@ export default function CheckoutPage() {
     appliedCoupon,
     updateQuantity,
     removeItem,
+    isSyncing,
   } = useCart();
-  const location = useAtomValue(deliveryLocationAtom);
+  const isFetchingCart = useIsFetching({ queryKey: QUERY_KEYS.CART.ALL }) > 0;
+  const setIsLocationModalOpen = useSetAtom(isLocationModalOpenAtom);
+  const {
+    selectedLocation: location,
+    selectedStoreId,
+    locationSelected,
+    isServiceable,
+    storeResolutionLoading,
+    canCheckout,
+  } = useStoreContext();
   const { user, isAuthenticated, openLogin } = useAuth();
 
   // Stepper state: 1: Product Details, 2: Delivery Address & Instructions, 3: Payment Options
@@ -79,13 +92,53 @@ export default function CheckoutPage() {
     }
   }, [isMounted, isAuthenticated, placedOrder, cartCount, openLogin]);
 
-  if (!isMounted) {
+  if (!isMounted || storeResolutionLoading || (cartCount === 0 && !placedOrder && (isSyncing || isFetchingCart))) {
     return <CheckoutSkeleton />;
   }
 
   // If order was successfully placed, display the success view
   if (placedOrder) {
     return <OrderSuccessView order={placedOrder} />;
+  }
+
+  // Require confirmed serviceable location before allowing checkout
+  if (!canCheckout || !selectedStoreId) {
+    return (
+      <div className="container mx-auto max-w-md px-4 py-16 sm:py-24 text-center space-y-4">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-500/10 text-amber-600">
+          <MapPin className="h-8 w-8 stroke-[1.5]" />
+        </div>
+        <h2 className="text-xl font-black text-[var(--text-primary)]">
+          {!locationSelected
+            ? "Select your delivery location"
+            : !isServiceable
+              ? "Delivery unavailable here"
+              : "Confirm delivery availability"}
+        </h2>
+        <p className="text-xs sm:text-sm text-[var(--text-secondary)]">
+          {!locationSelected
+            ? "Delivery availability is not confirmed yet. Please select a serviceable delivery location to proceed with checkout."
+            : "Sorry, delivery is not available at this location. Please choose another delivery address."}
+        </p>
+        <div className="flex items-center justify-center gap-2 pt-2">
+          <Button
+            onClick={() => setIsLocationModalOpen(true)}
+            className="h-10 px-5 bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white font-bold text-xs rounded-xl cursor-pointer shadow-xs"
+          >
+            {locationSelected ? "Change Location" : "Select Location"}
+          </Button>
+          <Link href="/cart">
+            <Button
+              variant="outline"
+              className="h-10 px-5 font-bold text-xs rounded-xl gap-2 cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              <span>Back to Cart</span>
+            </Button>
+          </Link>
+        </div>
+      </div>
+    );
   }
 
   // If cart is empty and no placed order
@@ -175,6 +228,16 @@ export default function CheckoutPage() {
   };
 
   const handlePlaceOrder = async () => {
+    if (!canCheckout || !selectedStoreId) {
+      toast.error(
+        !locationSelected
+          ? "Please select your delivery location before placing an order."
+          : "Sorry, delivery is not available at this location."
+      );
+      setIsLocationModalOpen(true);
+      return;
+    }
+
     if (!isAuthenticated) {
       toast.error("Please log in to complete your order");
       openLogin("/checkout");
@@ -194,7 +257,7 @@ export default function CheckoutPage() {
       let checkoutSession: any = null;
       try {
         checkoutSession = await initiateCheckoutMutation.mutateAsync({
-          storeId: location.darkStoreId,
+          storeId: selectedStoreId,
           couponCode: appliedCoupon?.code || undefined,
           notes: `${selectedInstruction}${customNotes ? ` - ${customNotes}` : ""}`,
         });

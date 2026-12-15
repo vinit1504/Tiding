@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useRef } from "react";
+import Link from "next/link";
 import { useAtom } from "jotai";
-import { useRouter, usePathname } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { MASTER_CATEGORIES } from "@/lib/constants/categories";
 import { selectedCategorySlugAtom } from "@/stores";
@@ -10,7 +11,6 @@ import { useCategoriesQuery } from "@/queries/catalog";
 import { cn } from "@/lib/utils";
 
 export function CategoryNavBar() {
-  const router = useRouter();
   const pathname = usePathname();
   const [selectedCategory, setSelectedCategory] = useAtom(selectedCategorySlugAtom);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -39,17 +39,12 @@ export function CategoryNavBar() {
     }
   };
 
-  const handleCategoryClick = (slug: string, id?: string) => {
+  const handleCategoryClick = (e: React.MouseEvent, slug: string) => {
     setSelectedCategory(slug);
-    if (slug === "all") {
-      if (pathname !== "/") {
-        router.push("/");
-      } else {
-        const el = document.getElementById("shelves-section");
-        if (el) el.scrollIntoView({ behavior: "smooth" });
-      }
-    } else {
-      router.push(`/category/${slug}`);
+    if (slug === "all" && pathname === "/") {
+      e.preventDefault();
+      const el = document.getElementById("shelves-section");
+      if (el) el.scrollIntoView({ behavior: "smooth" });
     }
   };
 
@@ -78,15 +73,12 @@ export function CategoryNavBar() {
               pathname === `/category/${category.slug}` ||
               (pathname === "/" && selectedCategory === category.slug);
 
+            const href = category.slug === "all" ? "/" : `/category/${category.slug}`;
             return (
-              <button
+              <Link
                 key={category.id}
-                onClick={() => handleCategoryClick(category.slug, category.id)}
-                onMouseEnter={() => {
-                  if (category.slug !== "all") {
-                    router.prefetch(`/category/${category.slug}`);
-                  }
-                }}
+                href={href}
+                onClick={(e) => handleCategoryClick(e, category.slug)}
                 className={cn(
                   "flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-all duration-150 cursor-pointer shrink-0 select-none",
                   isActive
@@ -108,7 +100,7 @@ export function CategoryNavBar() {
                     {category.itemCount}
                   </span>
                 )}
-              </button>
+              </Link>
             );
           })}
         </div>

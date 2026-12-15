@@ -2,7 +2,10 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  trailingSlash: false,
+  poweredByHeader: false,
   images: {
+    formats: ["image/avif", "image/webp"],
     dangerouslyAllowLocalIP: true,
     remotePatterns: [
       {

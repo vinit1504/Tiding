@@ -1,68 +1,60 @@
 import React from "react";
 import { JsonLd } from "./json-ld";
 import { SITE_CONFIG } from "@/lib/constants/site-config";
+import { canonicalUrl } from "@/lib/seo/metadata";
 
 export function WebsiteJsonLd() {
+  const baseUrl = canonicalUrl("/");
+
+  const organizationData = {
+    "@context": "https://schema.org",
+    "@type": "Organization",
+    "@id": `${baseUrl}/#organization`,
+    name: SITE_CONFIG.name,
+    url: baseUrl,
+    logo: {
+      "@type": "ImageObject",
+      url: SITE_CONFIG.logoUrl,
+    },
+    email: SITE_CONFIG.supportEmail,
+    telephone: SITE_CONFIG.supportPhone,
+    contactPoint: [
+      {
+        "@type": "ContactPoint",
+        telephone: SITE_CONFIG.supportPhone,
+        email: SITE_CONFIG.supportEmail,
+        contactType: "customer service",
+        areaServed: "IN",
+        availableLanguage: ["English", "Hindi"],
+      },
+    ],
+  };
+
   const websiteData = {
     "@context": "https://schema.org",
     "@type": "WebSite",
+    "@id": `${baseUrl}/#website`,
     name: SITE_CONFIG.name,
-    alternateName: "Tiding Quick Commerce",
-    url: SITE_CONFIG.url,
+    alternateName: `${SITE_CONFIG.name} - ${SITE_CONFIG.tagline}`,
+    url: baseUrl,
     description: SITE_CONFIG.description,
+    publisher: {
+      "@id": `${baseUrl}/#organization`,
+    },
     potentialAction: {
       "@type": "SearchAction",
       target: {
         "@type": "EntryPoint",
-        urlTemplate: `${SITE_CONFIG.url}/search?q={search_term_string}`,
+        urlTemplate: `${baseUrl}/search?q={search_term_string}`,
       },
       "query-input": "required name=search_term_string",
     },
   };
 
-  const localBusinessData = {
-    "@context": "https://schema.org",
-    "@type": "GroceryStore",
-    name: SITE_CONFIG.name,
-    image: SITE_CONFIG.logoUrl,
-    url: SITE_CONFIG.url,
-    telephone: SITE_CONFIG.supportPhone,
-    priceRange: "₹₹",
-    address: {
-      "@type": "PostalAddress",
-      streetAddress: "Sector 1, HSR Layout",
-      addressLocality: "Bengaluru",
-      addressRegion: "Karnataka",
-      postalCode: "560102",
-      addressCountry: "IN",
-    },
-    geo: {
-      "@type": "GeoCoordinates",
-      latitude: 12.9121,
-      longitude: 77.6446,
-    },
-    openingHoursSpecification: [
-      {
-        "@type": "OpeningHoursSpecification",
-        dayOfWeek: [
-          "Monday",
-          "Tuesday",
-          "Wednesday",
-          "Thursday",
-          "Friday",
-          "Saturday",
-          "Sunday",
-        ],
-        opens: "06:00",
-        closes: "23:30",
-      },
-    ],
-  };
-
   return (
     <>
+      <JsonLd data={organizationData} />
       <JsonLd data={websiteData} />
-      <JsonLd data={localBusinessData} />
     </>
   );
 }

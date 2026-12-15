@@ -21,6 +21,7 @@ import {
   PackageCheck,
   ArrowRight,
   Sparkles,
+  Navigation,
 } from "lucide-react";
 import {
   Dialog,
@@ -31,8 +32,6 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   isLocationModalOpenAtom,
-  persistentLocationAtom,
-  hasUserSetLocationAtom,
   userProfileAtom,
 } from "@/stores";
 import { DeliveryLocation, PincodeItem } from "@/types/location";
@@ -44,11 +43,11 @@ import {
   useStoresByPincodeQuery,
 } from "@/queries";
 import { QUERY_KEYS } from "@/queries/query-keys";
-import { resolveDeliveryStoreApi } from "@/queries/location/use-geocode-query";
 import { useQueryClient } from "@tanstack/react-query";
 import { inventoryService } from "@/lib/api/inventory-service";
-import { storeService } from "@/lib/api/store-service";
+import { locationService } from "@/lib/api/location-service";
 import { useDebounce } from "@/hooks/use-debounce";
+import { useStoreContext } from "@/hooks/use-store-context";
 import { toast } from "sonner";
 import { AddressModal } from "../account";
 
@@ -81,9 +80,19 @@ export function LocationModal() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useAtom(isLocationModalOpenAtom);
-  const [currentLocation, setCurrentLocation] = useAtom(persistentLocationAtom);
-  const [, setHasUserSetLocation] = useAtom(hasUserSetLocationAtom);
   const [user] = useAtom(userProfileAtom);
+  const {
+    browsingStoreName,
+    selectedStoreId: activeSelectedStoreId,
+    selectedStoreName,
+    selectedLocation: currentLocation,
+    locationSelected,
+    isServiceable: isCurrentServiceable,
+    storeResolutionLoading,
+    resolutionError,
+    resolveAndSelectLocation,
+    applyResolvedStoreSelection,
+  } = useStoreContext();
 
   const [viewMode, setViewMode] = useState<"pincode" | "saved">("pincode");
   const [pincodeInput, setPincodeInput] = useState("");
@@ -91,6 +100,7 @@ export function LocationModal() {
   const [onlyOpenStores, setOnlyOpenStores] = useState(false);
   const [selectedStoreId, setSelectedStoreId] = useState<string | null>(null);
   const [isConfirmingStore, setIsConfirmingStore] = useState(false);
+  const [isDetectingGps, setIsDetectingGps] = useState(false);
   const [selectingSavedId, setSelectingSavedId] = useState<string | null>(null);
   const [isAddressModalOpen, setIsAddressModalOpen] = useState(false);
 
@@ -167,8 +177,8 @@ export function LocationModal() {
               }
         );
       }
-      if (currentLocation.darkStoreId) {
-        setSelectedStoreId(currentLocation.darkStoreId);
+      if (locationSelected && activeSelectedStoreId) {
+        setSelectedStoreId(activeSelectedStoreId);
       }
     }
   }, [
@@ -177,7 +187,8 @@ export function LocationModal() {
     currentLocation.pincodeId,
     currentLocation.city,
     currentLocation.state,
-    currentLocation.darkStoreId,
+    locationSelected,
+    activeSelectedStoreId,
   ]);
 
   // Auto-select best store whenever stores list changes
@@ -188,15 +199,15 @@ export function LocationModal() {
     }
     setSelectedStoreId((prev) => {
       if (prev && stores.some((s) => s.id === prev)) return prev;
-      if (currentLocation.darkStoreId && stores.some((s) => s.id === currentLocation.darkStoreId)) {
-        return currentLocation.darkStoreId;
+      if (locationSelected && activeSelectedStoreId && stores.some((s) => s.id === activeSelectedStoreId)) {
+        return activeSelectedStoreId;
       }
       const bestOpen = stores.find(
         (s) => s.is_open !== false && s.is_serviceable !== false
       );
       return bestOpen ? bestOpen.id : stores[0].id;
     });
-  }, [stores, currentLocation.darkStoreId]);
+  }, [stores, locationSelected, activeSelectedStoreId]);
 
   const selectedStore = useMemo(
     () => stores.find((s) => s.id === selectedStoreId) || null,
@@ -255,20 +266,11 @@ export function LocationModal() {
     triggerStoreLookup(pincodeInput);
   };
 
-  // Core workflow: when a store is selected, fetch its inventory and persist location
+  // Core workflow: when a store is selected, apply centralized store selection and refresh inventory
   const applySelectedStoreAndFetchInventory = useCallback(
     async (store: PincodeStoreItem, pincodeMeta?: SearchedPincodeState | null) => {
       setIsConfirmingStore(true);
       try {
-        // 1. Send selected store ID to fetch store inventory immediately (uses shared limit: 100 cache)
-        inventoryService.clearStoreCache(store.id);
-        const inventoryItems = await queryClient.fetchQuery({
-          queryKey: QUERY_KEYS.INVENTORY.STORE_INVENTORY(store.id, { page: 1, limit: 100 }),
-          queryFn: () => inventoryService.getStoreInventory(store.id, { page: 1, limit: 100 }),
-          staleTime: 1000 * 60 * 2,
-        });
-
-        // 2. Build clean DeliveryLocation from selected store & pincode
         const addrObj =
           store.address && typeof store.address === "object" ? store.address : undefined;
         const primaryServiceArea = store.service_areas?.[0];
@@ -308,7 +310,7 @@ export function LocationModal() {
           currentLocation.state ||
           "";
         const etaMinutes = getStoreEta(store);
-        const isServiceable = store.is_serviceable !== false;
+        const storeServiceable = store.is_serviceable !== false;
         const formattedAddress =
           [resolvedArea, resolvedCity, resolvedState, resolvedPincode]
             .filter(Boolean)
@@ -319,74 +321,59 @@ export function LocationModal() {
         const lat = Number(store.latitude ?? addrObj?.latitude ?? 0);
         const lng = Number(store.longitude ?? addrObj?.longitude ?? 0);
 
-        const updatedLocation: DeliveryLocation = {
-          ...currentLocation,
-          areaId: resolvedAreaId,
-          area: resolvedArea,
-          locality: resolvedArea,
-          city: resolvedCity,
-          state: resolvedState,
-          country: "India",
-          pincode: resolvedPincode,
-          pincodeId: resolvedPincodeId,
-          postalCode: resolvedPincode,
-          formattedAddress,
-          coordinates:
-            Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)
-              ? { latitude: lat, longitude: lng }
-              : currentLocation.coordinates,
-          locationSource: "pincode_search",
-          darkStoreId: store.id,
-          darkStoreName: store.name,
-          storeCode: store.code,
-          storeType: store.store_type,
-          storeAddress: store.formatted_address || undefined,
-          storeDistanceKm: store.best_delivery?.distance_km,
-          deliveryEtaMinutes: etaMinutes,
-          isServiceable,
-        };
-
-        // 3. Persist location (localStorage + tiding_store_id cookie) & refresh queries
-        setCurrentLocation(updatedLocation);
-        setHasUserSetLocation(true);
-
-        if (typeof window !== "undefined") {
-          try {
-            localStorage.setItem(
-              "tiding_customer_location",
-              JSON.stringify({
-                latitude: updatedLocation.coordinates?.latitude || 0,
-                longitude: updatedLocation.coordinates?.longitude || 0,
-                locationSource: "pincode_search",
-                isConfirmed: true,
-                darkStoreId: store.id,
-                address: {
-                  fullAddress: formattedAddress,
-                  locality: resolvedArea,
-                  city: resolvedCity,
-                  state: resolvedState,
-                  country: "India",
-                  postalCode: resolvedPincode,
-                },
-              })
-            );
-          } catch {
-            // ignore storage errors
-          }
+        if (storeServiceable) {
+          inventoryService.clearStoreCache(store.id);
+          await queryClient.fetchQuery({
+            queryKey: QUERY_KEYS.INVENTORY.STORE_INVENTORY(store.id, { page: 1, limit: 100 }),
+            queryFn: () => inventoryService.getStoreInventory(store.id, { page: 1, limit: 100 }),
+            staleTime: 1000 * 60 * 2,
+          });
         }
 
-        queryClient.invalidateQueries({ queryKey: ["catalog"] });
-        queryClient.invalidateQueries({ queryKey: ["products"] });
-        queryClient.invalidateQueries({ queryKey: ["inventory"] });
-        queryClient.invalidateQueries({ queryKey: ["store-inventory"] });
-        queryClient.invalidateQueries({ queryKey: ["stores"] });
+        await applyResolvedStoreSelection(
+          {
+            areaId: resolvedAreaId,
+            area: resolvedArea,
+            locality: resolvedArea,
+            city: resolvedCity,
+            state: resolvedState,
+            country: "India",
+            pincode: resolvedPincode,
+            pincodeId: resolvedPincodeId,
+            postalCode: resolvedPincode,
+            formattedAddress,
+            coordinates:
+              Number.isFinite(lat) && Number.isFinite(lng) && (lat !== 0 || lng !== 0)
+                ? { latitude: lat, longitude: lng }
+                : currentLocation.coordinates,
+            locationSource: "pincode_search",
+            storeCode: store.code,
+            storeType: store.store_type,
+            storeAddress: store.formatted_address || undefined,
+            storeDistanceKm: store.best_delivery?.distance_km,
+          },
+          {
+            selectedStoreId: storeServiceable ? store.id : null,
+            selectedStoreName: storeServiceable ? store.name : null,
+            selectedStoreAddress: store.formatted_address || undefined,
+            storeCode: store.code,
+            storeType: store.store_type,
+            isServiceable: storeServiceable,
+            deliveryConfirmed: storeServiceable,
+            deliveryEtaMinutes: storeServiceable ? etaMinutes : 0,
+            distanceKm: store.best_delivery?.distance_km,
+            message: storeServiceable
+              ? undefined
+              : "Sorry, delivery is not available at this location.",
+          }
+        );
 
-        const invCountText =
-          Array.isArray(inventoryItems) && inventoryItems.length > 0
-            ? ` (${inventoryItems.length} items loaded)`
-            : "";
-        toast.success(`Store selected: ${store.name}${invCountText}`);
-        setIsOpen(false);
+        if (storeServiceable) {
+          toast.success(`Delivering from ${store.name}`);
+          setIsOpen(false);
+        } else {
+          toast.error("Sorry, delivery is not available at this location.");
+        }
         router.refresh();
       } catch (err: any) {
         toast.error(err?.message || "Could not load store inventory. Please try again.");
@@ -399,65 +386,82 @@ export function LocationModal() {
       storesResult,
       pincodeInput,
       currentLocation,
-      setCurrentLocation,
-      setHasUserSetLocation,
+      applyResolvedStoreSelection,
       setIsOpen,
       router,
     ]
   );
 
-  // Saved address click -> resolve store by pincode / area_id and fetch inventory
+  // Detect current GPS coordinates & resolve via POST /api/store/resolve-location
+  const handleDetectCurrentLocation = useCallback(() => {
+    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+      toast.error("Geolocation is not supported by your browser. Search by pincode instead.");
+      return;
+    }
+
+    setIsDetectingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const { latitude, longitude, accuracy } = pos.coords;
+          const reverse = await locationService.reverseGeocode(latitude, longitude).catch(() => null);
+          const address =
+            reverse?.fullAddress ||
+            [reverse?.locality, reverse?.city, reverse?.state, reverse?.postalCode]
+              .filter(Boolean)
+              .join(", ") ||
+            `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+
+          const resolved = await resolveAndSelectLocation({
+            latitude,
+            longitude,
+            address,
+            pincode: reverse?.postalCode || undefined,
+            location: {
+              area: reverse?.locality || reverse?.city || "Current Location",
+              locality: reverse?.locality || "",
+              city: reverse?.city || "",
+              state: reverse?.state || "",
+              pincode: reverse?.postalCode || "",
+              postalCode: reverse?.postalCode || "",
+              formattedAddress: address,
+              coordinates: { latitude, longitude },
+              accuracy: Math.round(accuracy),
+              locationSource: "browser_gps",
+            },
+          });
+
+          if (resolved.isServiceable) {
+            toast.success(
+              resolved.selectedStoreName
+                ? `Delivering from ${resolved.selectedStoreName}`
+                : "Delivery location confirmed!"
+            );
+            setIsOpen(false);
+          } else {
+            toast.error("Sorry, delivery is not available at this location.");
+          }
+          router.refresh();
+        } catch (err: any) {
+          toast.error(err?.message || "Could not resolve your location. Try searching by pincode.");
+        } finally {
+          setIsDetectingGps(false);
+        }
+      },
+      () => {
+        setIsDetectingGps(false);
+        toast.error("Location permission denied. Please enter your pincode.");
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+    );
+  }, [resolveAndSelectLocation, setIsOpen, router]);
+
+  // Saved address click -> resolve store via POST /api/store/resolve-location
   const handleSelectSavedAddress = async (addr: CustomerAddress) => {
     setSelectingSavedId(addr.id);
     try {
-      let resolvedStoreId: string | undefined;
-      let resolvedStoreName: string | undefined;
-      let resolvedEta = 12;
-      let resolvedServiceable = true;
-      let resolvedStoreAddress: string | undefined;
-
-      // Resolve store via POST /api/v1/stores/resolve-delivery (pincode or area_id)
-      const resolved = await resolveDeliveryStoreApi({
-        pincode: addr.pincode || undefined,
-        area_id: addr.area_id || undefined,
-      });
-
-      if (resolved?.storeId) {
-        resolvedStoreId = resolved.storeId;
-        resolvedStoreName = resolved.storeName;
-        resolvedEta = resolved.deliveryEtaMinutes || 12;
-        resolvedServiceable = resolved.isServiceable;
-        resolvedStoreAddress = resolved.storeAddress;
-      } else if (addr.pincode) {
-        const byPin = await storeService.findStoresByPincode({
-          pincode: addr.pincode,
-          only_open: true,
-        });
-        const firstStore = byPin.stores[0];
-        if (firstStore) {
-          resolvedStoreId = firstStore.id;
-          resolvedStoreName = firstStore.name;
-          resolvedEta = getStoreEta(firstStore);
-          resolvedServiceable = firstStore.is_serviceable !== false;
-          resolvedStoreAddress = firstStore.formatted_address;
-        }
-      }
-
-      if (resolvedStoreId) {
-        inventoryService.clearStoreCache(resolvedStoreId);
-        await queryClient.fetchQuery({
-          queryKey: QUERY_KEYS.INVENTORY.STORE_INVENTORY(resolvedStoreId, {
-            page: 1,
-            limit: 100,
-          }),
-          queryFn: () =>
-            inventoryService.getStoreInventory(resolvedStoreId!, { page: 1, limit: 100 }),
-          staleTime: 1000 * 60 * 2,
-        });
-      }
-
-      const lat = Number(addr.latitude) || currentLocation.coordinates?.latitude || 0;
-      const lng = Number(addr.longitude) || currentLocation.coordinates?.longitude || 0;
+      const lat = Number(addr.latitude) || 0;
+      const lng = Number(addr.longitude) || 0;
       const parts = [
         addr.address_line_1,
         addr.address_line_2,
@@ -466,45 +470,43 @@ export function LocationModal() {
         addr.city_name,
         addr.pincode,
       ].filter(Boolean);
+      const fullAddr = parts.join(", ");
 
-      const updatedLocation: DeliveryLocation = {
-        ...currentLocation,
-        id: addr.id,
-        areaId: addr.area_id || undefined,
-        area: addr.area_name || addr.address_line_2 || addr.city_name || "Saved Address",
-        houseNo: addr.address_line_1,
-        society: addr.address_line_2 || addr.area_name || "",
-        landmark: addr.landmark || "",
-        city: addr.city_name || "",
-        state: addr.state_name || "",
-        pincode: addr.pincode || "",
-        postalCode: addr.pincode || "",
-        formattedAddress: parts.join(", "),
-        coordinates: { latitude: lat, longitude: lng },
-        locationSource: "saved_address",
-        darkStoreId: resolvedStoreId || currentLocation.darkStoreId,
-        darkStoreName: resolvedStoreName || currentLocation.darkStoreName,
-        storeAddress: resolvedStoreAddress,
-        deliveryEtaMinutes: resolvedEta,
-        isServiceable: resolvedServiceable,
-        addressType: addr.address_type,
-        savedAddressId: addr.id,
-      };
+      const resolved = await resolveAndSelectLocation({
+        latitude: lat !== 0 ? lat : undefined,
+        longitude: lng !== 0 ? lng : undefined,
+        address: fullAddr,
+        pincode: addr.pincode || undefined,
+        area_id: addr.area_id || undefined,
+        location: {
+          id: addr.id,
+          areaId: addr.area_id || undefined,
+          area: addr.area_name || addr.address_line_2 || addr.city_name || "Saved Address",
+          houseNo: addr.address_line_1,
+          society: addr.address_line_2 || addr.area_name || "",
+          landmark: addr.landmark || "",
+          city: addr.city_name || "",
+          state: addr.state_name || "",
+          pincode: addr.pincode || "",
+          postalCode: addr.pincode || "",
+          formattedAddress: fullAddr,
+          coordinates: { latitude: lat, longitude: lng },
+          locationSource: "saved_address",
+          addressType: addr.address_type,
+          savedAddressId: addr.id,
+        },
+      });
 
-      setCurrentLocation(updatedLocation);
-      setHasUserSetLocation(true);
-      queryClient.invalidateQueries({ queryKey: ["catalog"] });
-      queryClient.invalidateQueries({ queryKey: ["products"] });
-      queryClient.invalidateQueries({ queryKey: ["inventory"] });
-      queryClient.invalidateQueries({ queryKey: ["store-inventory"] });
-      queryClient.invalidateQueries({ queryKey: ["stores"] });
-
-      setIsOpen(false);
-      toast.success(
-        resolvedStoreName
-          ? `Delivering from ${resolvedStoreName} to ${updatedLocation.area}`
-          : `Delivering to saved address (${updatedLocation.area})`
-      );
+      if (resolved.isServiceable) {
+        setIsOpen(false);
+        toast.success(
+          resolved.selectedStoreName
+            ? `Delivering from ${resolved.selectedStoreName}`
+            : `Delivering to ${addr.area_name || addr.city_name || "saved address"}`
+        );
+      } else {
+        toast.error("Sorry, delivery is not available at this location.");
+      }
       router.refresh();
     } catch {
       toast.error("Failed to switch to this address. Please try again.");
@@ -570,8 +572,22 @@ export function LocationModal() {
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
             {viewMode === "pincode" ? (
               <>
-                {/* Current active store summary pill if already set */}
-                {currentLocation.darkStoreId && currentLocation.darkStoreName && (
+                {/* Status summary pill */}
+                {locationSelected && !isCurrentServiceable ? (
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-rose-800">
+                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-rose-600" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold">
+                        {resolutionError || "Sorry, delivery is not available at this location."}
+                      </p>
+                      <p className="text-[11px] text-rose-700 mt-0.5">
+                        {browsingStoreName
+                          ? `You are browsing ${browsingStoreName}. Select another serviceable area to order.`
+                          : "Please select another serviceable pincode or address."}
+                      </p>
+                    </div>
+                  </div>
+                ) : locationSelected && isCurrentServiceable && activeSelectedStoreId && selectedStoreName ? (
                   <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 px-3.5 py-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#0c831f] text-white">
@@ -579,10 +595,10 @@ export function LocationModal() {
                       </div>
                       <div className="min-w-0">
                         <p className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                          Currently shopping from
+                          Delivering from
                         </p>
                         <p className="truncate text-xs font-extrabold text-neutral-900 dark:text-neutral-100">
-                          {currentLocation.darkStoreName}
+                          {selectedStoreName}
                           {currentLocation.pincode ? ` · ${currentLocation.pincode}` : ""}
                         </p>
                       </div>
@@ -594,7 +610,42 @@ export function LocationModal() {
                       </span>
                     )}
                   </div>
+                ) : (
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200/80 bg-amber-50/70 px-3.5 py-2.5 text-amber-900">
+                    <MapPin className="h-4 w-4 shrink-0 mt-0.5 text-amber-600" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold">
+                        Delivery availability is not confirmed yet.
+                      </p>
+                      <p className="text-[11px] text-amber-800">
+                        {browsingStoreName
+                          ? `Browsing ${browsingStoreName}. Select your location to check delivery availability.`
+                          : "Select your location to check delivery availability."}
+                      </p>
+                    </div>
+                  </div>
                 )}
+
+                {/* Use Current GPS Location Button */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleDetectCurrentLocation}
+                  disabled={isDetectingGps || storeResolutionLoading}
+                  className="w-full h-11 rounded-2xl border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50 text-[#0c831f] font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  {isDetectingGps || storeResolutionLoading ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Checking your location...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Navigation className="h-4 w-4" />
+                      <span>Use Current Location (GPS)</span>
+                    </>
+                  )}
+                </Button>
 
                 {/* Search by Pincode Input */}
                 <div className="space-y-2">
