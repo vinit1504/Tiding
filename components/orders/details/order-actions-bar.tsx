@@ -1,8 +1,9 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { BackendOrder } from "@/types/order";
-import { XCircle, RefreshCw, Loader2 } from "lucide-react";
+import { XCircle, RefreshCw, Loader2, Navigation, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 interface OrderActionsBarProps {
@@ -45,20 +46,49 @@ export function OrderActionsBar({
         )}
       </div>
 
-      {/* Right: Reorder Button */}
-      <Button
-        size="sm"
-        onClick={(e) => onReorder(order, e)}
-        className="bg-[#0c831f] hover:bg-[#0a6f1a] active:scale-[0.98] text-white text-xs font-bold px-5 h-9 rounded-xl cursor-pointer shadow-xs transition-all flex items-center gap-2"
-      >
-        <RefreshCw className="h-3.5 w-3.5" />
-        <span>Reorder</span>
-        {itemsCount > 0 && (
-          <span className="bg-white/20 text-white text-[11px] px-1.5 py-0.2 rounded-full font-medium">
-            {itemsCount}
-          </span>
-        )}
-      </Button>
+      {/* Right: Track, Details & Reorder */}
+      <div className="flex flex-wrap items-center gap-2">
+        <Link href={`/account/orders/${order.id}`}>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-9 px-3.5 rounded-xl border-gray-200 text-xs font-semibold text-gray-700 hover:bg-gray-50 gap-1.5 cursor-pointer"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            <span>Full Details</span>
+          </Button>
+        </Link>
+
+        {order.status?.toUpperCase() !== "CANCELLED" &&
+          order.status?.toUpperCase() !== "DELIVERED" && (
+            <Link href={`/account/orders/${order.id}/track`}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 px-3.5 rounded-xl border-emerald-200 bg-emerald-50 text-xs font-semibold text-emerald-700 hover:bg-emerald-100 gap-1.5 cursor-pointer"
+              >
+                <Navigation className="h-3.5 w-3.5" />
+                <span>Track Live</span>
+              </Button>
+            </Link>
+          )}
+
+        <Button
+          size="sm"
+          onClick={(e) => onReorder(order, e)}
+          className="bg-[#0c831f] hover:bg-[#0a6f1a] active:scale-[0.98] text-white text-xs font-bold px-5 h-9 rounded-xl cursor-pointer shadow-xs transition-all flex items-center gap-2"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          <span>Reorder</span>
+          {itemsCount > 0 && (
+            <span className="bg-white/20 text-white text-[11px] px-1.5 py-0.2 rounded-full font-medium">
+              {itemsCount}
+            </span>
+          )}
+        </Button>
+      </div>
     </div>
   );
 }

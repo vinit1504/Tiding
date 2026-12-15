@@ -1,7 +1,12 @@
 import { apiClient } from "./api-client";
 import { API_ENDPOINTS } from "@/lib/constants/api-endpoints";
 import { CreateOrderPayload, CreateOrderResponse } from "@/types/payment";
-import { BackendOrder } from "@/types/order";
+import {
+  BackendOrder,
+  OrderTrackingEvent,
+  OrderTrackingSummary,
+} from "@/types/order";
+import { normalizeTrackingSummary } from "@/lib/utils/order-helpers";
 
 export interface GetOrdersParams {
   page?: number;
@@ -105,7 +110,7 @@ export class OrderService {
    * GET /api/v1/tracking/orders/:orderId/events
    * Returns chronological timeline of order fulfillment milestones
    */
-  async getOrderTrackingEvents(orderId: string): Promise<any[]> {
+  async getOrderTrackingEvents(orderId: string): Promise<OrderTrackingEvent[]> {
     const res = await apiClient.get<any>(`/tracking/orders/${orderId}/events`, []);
     if (Array.isArray(res)) return res;
     if (res && Array.isArray(res.data)) return res.data;
@@ -114,15 +119,12 @@ export class OrderService {
 
   /**
    * GET /api/v1/tracking/orders/:orderId
-   * Returns live tracking summary including assigned delivery partner and ETA
+   * Returns live tracking summary including assigned delivery partner, coordinates, and ETA
    */
-  async getOrderTrackingSummary(orderId: string): Promise<any | null> {
+  async getOrderTrackingSummary(orderId: string): Promise<OrderTrackingSummary | null> {
     try {
       const res = await apiClient.get<any>(`/tracking/orders/${orderId}`);
-      if (res && "data" in res && res.data) {
-        return res.data;
-      }
-      return res || null;
+      return normalizeTrackingSummary(res, orderId);
     } catch {
       return null;
     }

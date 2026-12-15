@@ -37,8 +37,8 @@ export function ActiveOrderBottomBar() {
     return null;
   }
 
-  // Do not show the small floating bottom bar if the user is already on the full checkout success screen
-  if (pathname === "/checkout") {
+  // Do not show the floating bottom bar on checkout or the dedicated live tracking page
+  if (pathname === "/checkout" || pathname?.includes("/track")) {
     return null;
   }
 
@@ -138,7 +138,7 @@ export function ActiveOrderBottomBar() {
           {/* Right: Actions */}
           <div className="flex items-center gap-2 shrink-0">
             <Link
-              href="/checkout"
+              href={orderId ? `/account/orders/${orderId}/track` : "/orders"}
               className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-[#18A818] hover:bg-[#148F14] text-white text-xs font-bold transition-all shadow-xs active:scale-95 cursor-pointer"
             >
               <span>Track Live</span>

@@ -49,6 +49,9 @@ export interface CheckoutItemRecord {
     thumbnail_url?: string | null;
   };
   is_active: boolean;
+  cod_enabled?: boolean;
+  is_cod_enabled?: boolean;
+  allowed_payment_methods?: string[];
   created_at: string;
   updated_at: string;
 }
@@ -87,6 +90,9 @@ export interface CheckoutRecord {
   expires_at: string;
   completed_at: string | null;
   is_active: boolean;
+  cod_enabled?: boolean;
+  is_cod_enabled?: boolean;
+  allowed_payment_methods?: string[];
   created_at: string;
   updated_at: string;
 }
