@@ -21,7 +21,7 @@ export default function ErrorBoundary({
       <div className="w-16 h-16 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center mb-4 shadow-sm border border-rose-100">
         <AlertCircle className="w-8 h-8" />
       </div>
-      <h2 className="text-xl font-bold text-slate-900 mb-2">Something went wrong!</h2>
+      <h2 className="text-xl font-bold text-slate-900 mb-2">Something went wrong.!</h2>
       <p className="text-sm text-slate-500 max-w-md mb-6 leading-relaxed">
         {error?.message || "An unexpected error occurred while loading this page. Please try again."}
       </p>
