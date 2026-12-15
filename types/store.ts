@@ -8,6 +8,8 @@ export interface StoreSettings {
   preparation_time_minutes?: number;
   is_delivery_enabled?: boolean;
   is_pickup_enabled?: boolean;
+  is_cod_enabled?: boolean;
+  cod_enabled?: boolean;
   created_at?: string;
   updated_at?: string;
 }

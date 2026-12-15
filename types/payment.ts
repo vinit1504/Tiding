@@ -1,6 +1,13 @@
 export type PaymentGateway = "RAZORPAY" | "COD" | "WALLET";
 
-export type PaymentMethodType = "UPI" | "CARD" | "NETBANKING" | "WALLET" | "COD";
+export type PaymentMethodType =
+  | "UPI"
+  | "CREDIT_CARD"
+  | "DEBIT_CARD"
+  | "CARD"
+  | "NETBANKING"
+  | "WALLET"
+  | "COD";
 
 export interface PaymentIntentPayload {
   orderId: string;

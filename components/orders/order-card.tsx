@@ -1,9 +1,10 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
 import { BackendOrder, BackendOrderItem } from "@/types/order";
 import { formatCurrency } from "@/lib/utils";
-import { ChevronDown, FileText, CalendarClock } from "lucide-react";
+import { ChevronDown, FileText, CalendarClock, Navigation, ExternalLink } from "lucide-react";
 import { OrderStatusBadge, getOrderStatusInfo } from "@/components/orders/order-status-badge";
 import { OrderItemsThumbnails } from "@/components/orders/order-items-thumbnails";
 import { OrderCardDetails } from "@/components/orders/order-card-details";
@@ -206,14 +207,36 @@ export function OrderCard({
             )}
           </div>
 
-          <span className="ml-auto inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 shadow-xs transition-colors group-hover:border-gray-900 group-hover:bg-gray-900 group-hover:text-white">
-            {isExpanded ? "Hide details" : "View details"}
-            <ChevronDown
-              className={`h-4 w-4 transition-transform duration-200 ${
-                isExpanded ? "rotate-180" : ""
-              }`}
-            />
-          </span>
+          <div className="ml-auto flex items-center gap-2">
+            {!isCancelled && order.status?.toUpperCase() !== "DELIVERED" && (
+              <Link
+                href={`/account/orders/${order.id}/track`}
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1 rounded-full bg-[#18A818] px-3 py-1.5 text-xs font-semibold text-white shadow-xs transition-colors hover:bg-[#148F14]"
+              >
+                <Navigation className="h-3.5 w-3.5" />
+                <span>Track</span>
+              </Link>
+            )}
+
+            <Link
+              href={`/account/orders/${order.id}`}
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-700 shadow-xs transition-colors hover:border-gray-300 hover:bg-gray-50"
+            >
+              <span>Order Page</span>
+              <ExternalLink className="h-3 w-3" />
+            </Link>
+
+            <span className="inline-flex items-center gap-1 rounded-full border border-gray-200 bg-white px-3 py-1.5 text-xs font-semibold text-gray-600 shadow-xs transition-colors group-hover:border-gray-900 group-hover:bg-gray-900 group-hover:text-white">
+              {isExpanded ? "Hide details" : "Quick view"}
+              <ChevronDown
+                className={`h-4 w-4 transition-transform duration-200 ${
+                  isExpanded ? "rotate-180" : ""
+                }`}
+              />
+            </span>
+          </div>
         </div>
 
         {/* Expandable order details */}

@@ -1,5 +1,3 @@
-import { redirect } from "next/navigation";
+import OrdersPage from "@/app/orders/page";
 
-export default function AccountOrdersPage() {
-  redirect("/orders");
-}
+export default OrdersPage;

@@ -3,9 +3,10 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { orderService, GetOrdersParams } from "@/lib/api/order-service";
 import { QUERY_KEYS } from "@/queries/query-keys";
-import { BackendOrder } from "@/types/order";
+import { BackendOrder, OrderTrackingEvent, OrderTrackingSummary } from "@/types/order";
 import { getStoredAccessToken } from "@/lib/auth/token-storage";
 import { useCurrentUserId } from "@/hooks/use-auth";
+import { isTerminalOrderStatus } from "@/lib/utils/order-helpers";
 
 export interface UseMyOrdersOptions {
   enabled?: boolean;
@@ -77,31 +78,51 @@ export function useCancelOrderMutation() {
   });
 }
 
-export function useOrderTrackingEventsQuery(orderId?: string) {
+export interface UseOrderTrackingOptions {
+  enabled?: boolean;
+  refetchInterval?: number | false;
+}
+
+export function useOrderTrackingEventsQuery(
+  orderId?: string,
+  options?: UseOrderTrackingOptions
+) {
   const userId = useCurrentUserId();
   const token = typeof window !== "undefined" ? getStoredAccessToken() : null;
   const isAuthed = !!token && token !== "token_vinit_default" && !!userId;
 
-  return useQuery({
+  return useQuery<OrderTrackingEvent[]>({
     queryKey: QUERY_KEYS.ORDERS.TRACKING(orderId || "", userId),
     queryFn: () => (orderId ? orderService.getOrderTrackingEvents(orderId) : Promise.resolve([])),
-    enabled: isAuthed && !!orderId,
+    enabled: (options?.enabled ?? true) && isAuthed && !!orderId,
     staleTime: 1000 * 10,
-    refetchInterval: 1000 * 15,
+    refetchInterval: options?.refetchInterval ?? false,
+    refetchOnWindowFocus: false,
   });
 }
 
-export function useOrderTrackingSummaryQuery(orderId?: string) {
+export function useOrderTrackingSummaryQuery(
+  orderId?: string,
+  options?: UseOrderTrackingOptions
+) {
   const userId = useCurrentUserId();
   const token = typeof window !== "undefined" ? getStoredAccessToken() : null;
   const isAuthed = !!token && token !== "token_vinit_default" && !!userId;
 
-  return useQuery({
+  return useQuery<OrderTrackingSummary | null>({
     queryKey: ["tracking", "orders", userId || "anonymous", orderId || "", "summary"] as const,
     queryFn: () => (orderId ? orderService.getOrderTrackingSummary(orderId) : Promise.resolve(null)),
-    enabled: isAuthed && !!orderId,
+    enabled: (options?.enabled ?? true) && isAuthed && !!orderId,
     staleTime: 1000 * 8,
-    refetchInterval: 1000 * 12,
+    refetchInterval: (query) => {
+      if (options?.refetchInterval === false) return false;
+      const summaryStatus = query.state.data?.status;
+      if (summaryStatus && isTerminalOrderStatus(summaryStatus)) {
+        return false;
+      }
+      return options?.refetchInterval ?? 1000 * 12;
+    },
+    refetchOnWindowFocus: false,
   });
 }
 

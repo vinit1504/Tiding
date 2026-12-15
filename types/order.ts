@@ -6,8 +6,16 @@ export type OrderStatus =
   | "PENDING"
   | "CONFIRMED"
   | "PROCESSING"
+  | "PREPARING"
+  | "PACKED"
+  | "PARTNER_ASSIGNED"
+  | "ASSIGNED"
+  | "PICKED_UP"
   | "SHIPPED"
   | "OUT_FOR_DELIVERY"
+  | "ON_THE_WAY"
+  | "IN_TRANSIT"
+  | "REACHED_GATE"
   | "DELIVERED"
   | "CANCELLED"
   | "RETURNED"
@@ -18,7 +26,85 @@ export type OrderStatus =
   | "delivered"
   | "cancelled";
 
-export type PaymentStatus = "PENDING" | "PAID" | "FAILED" | "REFUNDED" | "pending" | "paid" | "failed";
+export type PaymentStatus =
+  | "PENDING"
+  | "PAID"
+  | "FAILED"
+  | "REFUNDED"
+  | "INITIATED"
+  | "COMPLETED"
+  | "pending"
+  | "paid"
+  | "failed";
+
+export interface TrackingCoordinates {
+  latitude: number;
+  longitude: number;
+  updatedAt?: string;
+  timestamp?: string;
+}
+
+export interface TrackingDeliveryPartner {
+  id?: string;
+  name: string;
+  phone?: string;
+  maskedPhone?: string;
+  photo?: string;
+  photoUrl?: string;
+  avatarUrl?: string;
+  vehicleType?: string;
+  vehicleNumber?: string;
+  vehicleDetails?: string;
+  rating?: number;
+  location?: TrackingCoordinates | null;
+}
+
+export interface OrderTrackingEvent {
+  id?: string;
+  status?: string;
+  event_type?: string;
+  eventType?: string;
+  title?: string;
+  notes?: string;
+  description?: string;
+  created_at?: string;
+  createdAt?: string;
+  timestamp?: string;
+}
+
+export interface OrderTrackingSummary {
+  orderId: string;
+  orderNumber?: string;
+  status: OrderStatus | string;
+  paymentStatus?: PaymentStatus | string;
+  paymentMethod?: string;
+  estimatedDeliveryAt?: string | null;
+  orderTiming?: {
+    estimatedMinutesRemaining?: number;
+    placedAt?: string;
+    deliveredAt?: string;
+  };
+  assignedPartner?: TrackingDeliveryPartner | null;
+  partnerLocation?: TrackingCoordinates | null;
+  storeLocation?: {
+    name?: string;
+    address?: string;
+    latitude?: number;
+    longitude?: number;
+  } | null;
+  customerLocation?: {
+    address?: string;
+    latitude?: number;
+    longitude?: number;
+  } | null;
+  routePolyline?: Array<[number, number]> | null;
+  lastLocationUpdatedAt?: string | null;
+  distanceRemainingKm?: number | null;
+  isCancellable?: boolean;
+  supportedStatuses?: string[];
+  events?: OrderTrackingEvent[];
+  raw?: unknown;
+}
 
 export interface BackendOrderItem {
   id?: string;
@@ -66,8 +152,14 @@ export interface BackendOrder {
   subtotal: number | string;
   discountTotal?: number | string;
   discount_total?: number | string;
+  couponCode?: string | null;
+  coupon_code?: string | null;
+  couponDiscount?: number | string;
+  coupon_discount?: number | string;
   shippingTotal?: number | string;
   shipping_total?: number | string;
+  handlingFee?: number | string;
+  handling_fee?: number | string;
   taxTotal?: number | string;
   tax_total?: number | string;
   grandTotal?: number | string;
@@ -76,6 +168,10 @@ export interface BackendOrder {
   total_amount?: number | string;
   deliveryMethod?: string;
   delivery_method?: string;
+  deliveryInstructions?: string | null;
+  delivery_instructions?: string | null;
+  estimatedDeliveryAt?: string | null;
+  estimated_delivery_at?: string | null;
   trackingNumber?: string;
   tracking_number?: string;
   notes?: string | null;
@@ -83,6 +179,19 @@ export interface BackendOrder {
   shipping_address?: OrderAddressPayload | any;
   billingAddress?: OrderAddressPayload | any;
   billing_address?: OrderAddressPayload | any;
+  store?: {
+    id?: string;
+    name?: string;
+    address?: string;
+    latitude?: number | string | null;
+    longitude?: number | string | null;
+  } | null;
+  deliveryPartner?: TrackingDeliveryPartner | null;
+  assignedPartner?: TrackingDeliveryPartner | null;
+  supportedStatuses?: string[];
+  events?: OrderTrackingEvent[];
+  isCancellable?: boolean;
+  is_cancellable?: boolean;
   items: BackendOrderItem[];
   createdAt?: string;
   created_at?: string;
