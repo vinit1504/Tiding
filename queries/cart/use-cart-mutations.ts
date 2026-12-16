@@ -2,7 +2,12 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSetAtom } from "jotai";
-import { cartService, normalizeBackendCartItem } from "@/lib/api/cart-service";
+import {
+  cartService,
+  isLocalItemInBackendSummary,
+  normalizeBackendCartItem,
+  readStoredLocalCart,
+} from "@/lib/api/cart-service";
 import { QUERY_KEYS } from "@/queries/query-keys";
 import {
   persistentCartAtom,
@@ -17,6 +22,7 @@ import {
 } from "@/stores";
 import {
   AddItemToCartPayload,
+  CartItem,
   CartSummaryResponse,
   CheckoutValidationResult,
 } from "@/types/cart";
@@ -24,6 +30,7 @@ import { getStoredAccessToken } from "@/lib/auth/token-storage";
 import { useCurrentUserId } from "@/hooks/use-auth";
 
 export const recentlyRemovedItemIds = new Set<string>();
+const selfHealedUsers = new Set<string>();
 
 export function markItemAsRemoved(id: string) {
   if (!id) return;
@@ -83,7 +90,44 @@ export function useMyCartQuery() {
   return useQuery({
     queryKey: QUERY_KEYS.CART.DETAIL(userId),
     queryFn: async () => {
-      const summary = await cartService.getMyCart();
+      let summary = await cartService.getMyCart();
+
+      // Self-heal: if localStorage has guest items lacking a server cartItemId that
+      // are not yet in backend active_items, sync them once for this user session.
+      const localItems = readStoredLocalCart().filter(
+        (l) =>
+          Number(l.quantity || 0) > 0 &&
+          !recentlyRemovedItemIds.has(l.id) &&
+          !recentlyRemovedItemIds.has(l.variantId || "") &&
+          !recentlyRemovedItemIds.has(l.cartItemId || "") &&
+          !recentlyRemovedItemIds.has(l.productId || "")
+      );
+
+      const unsyncedLocalItems = localItems.filter(
+        (l) =>
+          !l.cartItemId &&
+          !isLocalItemInBackendSummary(l, summary?.active_items || [])
+      );
+
+      const healKey = `${userId || "authed"}:${unsyncedLocalItems
+        .map((i) => `${i.variantId || i.id}x${i.quantity}`)
+        .sort()
+        .join(",")}`;
+      if (unsyncedLocalItems.length > 0 && !selfHealedUsers.has(healKey)) {
+        selfHealedUsers.add(healKey);
+        try {
+          const healedSummary = await cartService.mergeGuestCart(
+            undefined,
+            unsyncedLocalItems
+          );
+          if (healedSummary) {
+            summary = healedSummary;
+          }
+        } catch (err) {
+          console.warn("Background cart self-heal warning:", err);
+        }
+      }
+
       if (summary) {
         setServerSummary(summary);
         if (Array.isArray(summary.active_items)) {
@@ -452,10 +496,15 @@ export function useMergeGuestCartMutation() {
   const setEstimatedShippingFee = useSetAtom(estimatedShippingFeeAtom);
 
   return useMutation({
-    mutationFn: async (guestSessionId?: string) => {
-      return await cartService.mergeGuestCart(guestSessionId);
+    mutationFn: async (
+      input?: string | { guestSessionId?: string; localItems?: CartItem[] }
+    ) => {
+      const guestSessionId =
+        typeof input === "string" ? input : input?.guestSessionId;
+      const localItems = typeof input === "object" ? input?.localItems : undefined;
+      return await cartService.mergeGuestCart(guestSessionId, localItems);
     },
-    onSuccess: (summary) => {
+    onSuccess: (summary, variables) => {
       if (summary) {
         syncStateFromSummary(
           summary,
@@ -467,6 +516,8 @@ export function useMergeGuestCartMutation() {
         );
       }
       queryClient.setQueryData(QUERY_KEYS.CART.DETAIL(), summary);
+      queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CART.ALL });
+      void variables;
     },
   });
 }

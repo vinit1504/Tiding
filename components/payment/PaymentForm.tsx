@@ -25,6 +25,7 @@ export interface PaymentFormProps {
   allowedMethods?: string[];
   walletBalance?: number;
   canCancel?: boolean;
+  retryLabel?: string;
   onRetry: () => void;
   onChangeMethodAfterFailure: () => void;
   onCancelPayment?: () => void;
@@ -52,6 +53,7 @@ export function PaymentForm({
   allowedMethods,
   walletBalance,
   canCancel = false,
+  retryLabel,
   onRetry,
   onChangeMethodAfterFailure,
   onCancelPayment,
@@ -80,6 +82,7 @@ export function PaymentForm({
           errorMessage || "Payment could not be verified. Please try again."
         }
         onRetry={onRetry}
+        retryLabel={retryLabel}
         onChangeMethod={onChangeMethodAfterFailure}
         onCancelPayment={onCancelPayment}
         canCancel={canCancel}

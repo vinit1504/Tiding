@@ -20,7 +20,8 @@ export class CheckoutService {
   async initiateCheckout(dto: InitiateCheckoutDto = {}): Promise<CheckoutWithItems> {
     const res = await apiClient.post<CheckoutWithItems | { data: CheckoutWithItems }, InitiateCheckoutDto>(
       API_ENDPOINTS.CHECKOUT.INITIATE,
-      dto
+      dto,
+      { timeoutMs: 45000 }
     );
     if (res && "data" in res && (res as any).data) {
       return (res as any).data;
@@ -162,7 +163,8 @@ export class CheckoutService {
   async verifyPayment(checkoutId: string, dto: VerifyPaymentDto): Promise<any> {
     return apiClient.post<any, VerifyPaymentDto>(
       API_ENDPOINTS.CHECKOUT.VERIFY_PAYMENT(checkoutId),
-      dto
+      dto,
+      { timeoutMs: 60000 }
     );
   }
 
@@ -177,7 +179,8 @@ export class CheckoutService {
   ): Promise<OrderWithItems> {
     const res = await apiClient.post<OrderWithItems | { data: OrderWithItems }, CompleteCheckoutDto>(
       API_ENDPOINTS.CHECKOUT.COMPLETE(checkoutId),
-      dto
+      dto,
+      { timeoutMs: 60000 }
     );
     if (res && "data" in res && (res as any).data) {
       return (res as any).data;

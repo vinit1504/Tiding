@@ -26,14 +26,17 @@ import {
   useUpdateAddressMutation,
 } from "@/queries/customer/use-address-queries";
 import { locationService } from "@/lib/api/location-service";
+import { storeService } from "@/lib/api/store-service";
 import { isUuid } from "@/lib/api/catalog-service";
 import { toast } from "sonner";
 import { useAtomValue } from "jotai";
 import { deliveryLocationAtom } from "@/stores";
 import { useAuth } from "@/hooks/use-auth";
+import { useStoreContext } from "@/hooks/use-store-context";
 import type { MapLocationResult } from "@/components/location/interactive-map";
 import { AccuracyIndicator } from "@/components/location/accuracy-indicator";
 import { AddressCardData } from "./delivery-address-section";
+import { CheckCircle2 } from "lucide-react";
 
 // Dynamically import InteractiveMap (Leaflet client-side only)
 const InteractiveMap = dynamic(
@@ -68,23 +71,26 @@ export function AddAddressDialog({
 }: AddAddressDialogProps) {
   const location = useAtomValue(deliveryLocationAtom);
   const { user } = useAuth();
+  const { resolveAndSelectLocation } = useStoreContext();
   const createAddressMutation = useCreateAddressMutation();
   const updateAddressMutation = useUpdateAddressMutation();
 
   const isEditMode = !!addressToEdit;
 
-  // Pin coordinates (defaults to address being edited, initialCoordinates, deliveryLocationAtom, or Ahmedabad)
+  // Pin coordinates (defaults to address being edited, initialCoordinates, deliveryLocationAtom, or India center fallback)
+  const hasLocationCoords =
+    Boolean(location.coordinates?.latitude && location.coordinates?.longitude) &&
+    (location.coordinates?.latitude !== 0 || location.coordinates?.longitude !== 0);
+
   const defaultCoords = {
     latitude:
       addressToEdit?.latitude ||
       initialCoordinates?.latitude ||
-      location.coordinates?.latitude ||
-      21.1702,
+      (hasLocationCoords ? location.coordinates!.latitude : 21.1702),
     longitude:
       addressToEdit?.longitude ||
       initialCoordinates?.longitude ||
-      location.coordinates?.longitude ||
-      72.8311,
+      (hasLocationCoords ? location.coordinates!.longitude : 72.8311),
   };
 
   const [coords, setCoords] = useState(defaultCoords);
@@ -96,10 +102,12 @@ export function AddAddressDialog({
   const [addressLine1, setAddressLine1] = useState("");
   const [addressLine2, setAddressLine2] = useState("");
   const [landmark, setLandmark] = useState("");
-  const [city, setCity] = useState(location.city || "Ahmedabad");
-  const [state, setState] = useState(location.state || "Gujarat");
-  const [pincode, setPincode] = useState(location.pincode || "380015");
+  const [city, setCity] = useState(location.city || "");
+  const [state, setState] = useState(location.state || "");
+  const [pincode, setPincode] = useState(location.pincode || "");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isAutoFilling, setIsAutoFilling] = useState(false);
+  const [autoFilledFromGps, setAutoFilledFromGps] = useState(false);
 
   // Search locality / society bar above the map
   const [searchQuery, setSearchQuery] = useState("");
@@ -114,9 +122,68 @@ export function AddAddressDialog({
     deliveryEtaMinutes: location.deliveryEtaMinutes || 10,
   });
 
+  const autoFillFromCoordinates = useCallback(
+    async (lat: number, lng: number, forceOverwrite = true) => {
+      if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
+        return;
+      }
+      setIsAutoFilling(true);
+      try {
+        const [reverse, resolvedStore] = await Promise.all([
+          locationService.reverseGeocode(lat, lng).catch(() => null),
+          storeService
+            .resolveLocation({ latitude: lat, longitude: lng })
+            .catch(() => null),
+        ]);
+
+        if (reverse) {
+          if (reverse.city) {
+            setCity((prev) => (forceOverwrite || !prev ? reverse.city : prev));
+          }
+          if (reverse.state) {
+            setState((prev) => (forceOverwrite || !prev ? reverse.state : prev));
+          }
+          if (reverse.postalCode) {
+            const cleanPin = reverse.postalCode.replace(/\D/g, "").slice(0, 6);
+            if (cleanPin) {
+              setPincode((prev) => (forceOverwrite || !prev ? cleanPin : prev));
+            }
+          }
+          const areaCandidate =
+            reverse.society || reverse.area || reverse.locality || reverse.road;
+          if (areaCandidate) {
+            setAddressLine2((prev) =>
+              forceOverwrite || !prev ? areaCandidate : prev
+            );
+          }
+          if (reverse.landmark) {
+            setLandmark((prev) => (prev ? prev : reverse.landmark || ""));
+          }
+          setAutoFilledFromGps(true);
+        }
+
+        if (resolvedStore?.selectedStoreName) {
+          setStoreInfo({
+            storeName: resolvedStore.selectedStoreName,
+            deliveryEtaMinutes: resolvedStore.deliveryEtaMinutes || 10,
+          });
+        } else if (reverse?.darkStoreName) {
+          setStoreInfo({
+            storeName: reverse.darkStoreName,
+            deliveryEtaMinutes: reverse.deliveryEtaMinutes || 10,
+          });
+        }
+      } finally {
+        setIsAutoFilling(false);
+      }
+    },
+    []
+  );
+
   // Sync state whenever dialog opens or addressToEdit changes
   useEffect(() => {
     if (open) {
+      setAutoFilledFromGps(false);
       if (addressToEdit) {
         const typeNormalized = addressToEdit.type?.toUpperCase();
         setAddressType(
@@ -127,9 +194,9 @@ export function AddAddressDialog({
         setAddressLine1(addressToEdit.addressLine1 || "");
         setAddressLine2(addressToEdit.addressLine2 || "");
         setLandmark(addressToEdit.landmark || "");
-        setCity(addressToEdit.city || location.city || "Ahmedabad");
-        setState(addressToEdit.state || location.state || "Gujarat");
-        setPincode(addressToEdit.pincode || location.pincode || "380015");
+        setCity(addressToEdit.city || location.city || "");
+        setState(addressToEdit.state || location.state || "");
+        setPincode(addressToEdit.pincode || location.pincode || "");
 
         if (addressToEdit.latitude && addressToEdit.longitude) {
           setCoords({
@@ -144,18 +211,38 @@ export function AddAddressDialog({
         setAddressLine1("");
         setAddressLine2(location.society || location.area || "");
         setLandmark("");
-        setCity(location.city || "Ahmedabad");
-        setState(location.state || "Gujarat");
-        setPincode(location.pincode || "380015");
+        setCity(location.city || "");
+        setState(location.state || "");
+        setPincode(location.pincode || "");
 
         if (initialCoordinates) {
           setCoords(initialCoordinates);
-        } else if (location.coordinates) {
+          autoFillFromCoordinates(
+            initialCoordinates.latitude,
+            initialCoordinates.longitude,
+            true
+          );
+        } else if (hasLocationCoords && location.coordinates) {
           setCoords(location.coordinates);
+          if (!location.city || !location.state || !location.pincode) {
+            autoFillFromCoordinates(
+              location.coordinates.latitude,
+              location.coordinates.longitude,
+              false
+            );
+          }
         }
       }
     }
-  }, [open, addressToEdit, initialCoordinates, location, user]);
+  }, [
+    open,
+    addressToEdit,
+    initialCoordinates,
+    location,
+    hasLocationCoords,
+    user,
+    autoFillFromCoordinates,
+  ]);
 
   // Handle location update from InteractiveMap (pin drag, click, or GPS locate me)
   const handleMapLocationSelect = useCallback(
@@ -166,11 +253,17 @@ export function AddAddressDialog({
 
       if (result.city) setCity(result.city);
       if (result.state) setState(result.state);
-      if (result.pincode) setPincode(result.pincode);
+      if (result.pincode) {
+        const cleanPin = result.pincode.replace(/\D/g, "").slice(0, 6);
+        if (cleanPin) setPincode(cleanPin);
+      }
 
       const resolvedArea = result.society || result.area || "";
       if (resolvedArea) {
-        setAddressLine2((prev) => (prev ? prev : resolvedArea));
+        setAddressLine2(resolvedArea);
+      }
+      if (result.city || result.state || result.pincode) {
+        setAutoFilledFromGps(true);
       }
 
       if (result.darkStoreName) {
@@ -199,10 +292,11 @@ export function AddAddressDialog({
           setCoords(firstMatch.coordinates);
           if (firstMatch.city) setCity(firstMatch.city);
           if (firstMatch.state) setState(firstMatch.state);
-          if (firstMatch.pincode) setPincode(firstMatch.pincode);
+          if (firstMatch.pincode) setPincode(String(firstMatch.pincode).replace(/\D/g, "").slice(0, 6));
           if (firstMatch.society || firstMatch.area) {
             setAddressLine2(firstMatch.society || firstMatch.area);
           }
+          setAutoFilledFromGps(true);
           toast.success(`Map centered on: ${firstMatch.society || firstMatch.area || query}`);
         } else {
           toast.info("No matching coordinates found. Please tap on the map to pin.");
@@ -218,22 +312,25 @@ export function AddAddressDialog({
     }
   };
 
-  // Trigger GPS detection manually
+  // Trigger GPS detection manually and auto-fill pincode, city, state & area
   const handleTriggerGPS = () => {
     if (typeof window === "undefined" || !navigator.geolocation) {
       toast.error("Geolocation is not supported by your browser");
       return;
     }
 
+    setIsAutoFilling(true);
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
+      async (pos) => {
         const { latitude, longitude, accuracy: acc } = pos.coords;
         setCoords({ latitude, longitude });
         setAccuracy(Math.round(acc));
         setLocationSource(acc <= 30 ? "browser_gps" : "browser_approximate");
-        toast.success(`Current location detected (±${Math.round(acc)}m)!`);
+        await autoFillFromCoordinates(latitude, longitude, true);
+        toast.success(`Location detected & address fields auto-filled!`);
       },
       (err) => {
+        setIsAutoFilling(false);
         let msg = "Could not access GPS. Please pin your location on the map.";
         if (err.code === err.PERMISSION_DENIED) {
           msg = "Location permission denied. Please allow location access or pin on map.";
@@ -260,12 +357,18 @@ export function AddAddressDialog({
       toast.error("Please enter house/flat/building details");
       return;
     }
+    if (!pincode.trim() || pincode.trim().length !== 6) {
+      toast.error("Please enter a valid 6-digit pincode");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
       const resolved = await locationService.resolveHierarchyUuids({
         areaName: addressLine2 || location.area || "Express Area",
         cityName: city,
+        stateName: state,
+        pincode: pincode.trim(),
       });
 
       let savedId = addressToEdit?.id || `addr_${Date.now()}`;
@@ -342,6 +445,32 @@ export function AddAddressDialog({
       if (onAddressCreated) {
         onAddressCreated(returnAddress);
       }
+
+      // Sync active delivery location & store context with this saved address
+      resolveAndSelectLocation({
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+        pincode: pincode.trim() || undefined,
+        address: [addressLine1.trim(), addressLine2.trim(), city, state, pincode]
+          .filter(Boolean)
+          .join(", "),
+        location: {
+          id: savedId,
+          savedAddressId: savedId,
+          area: addressLine2.trim() || city || "Delivery Area",
+          houseNo: addressLine1.trim(),
+          society: addressLine2.trim(),
+          landmark: landmark.trim(),
+          city,
+          state,
+          pincode: pincode.trim(),
+          postalCode: pincode.trim(),
+          coordinates: coords,
+          locationSource: "saved_address",
+          addressType,
+        },
+      }).catch(() => {});
+
       onOpenChange(false);
     } catch (err: any) {
       toast.error(err?.message || "Failed to save address");
@@ -453,24 +582,52 @@ export function AddAddressDialog({
           {/* Right Column: Complete Address Details Form */}
           <div className="md:col-span-5 p-5 sm:p-6 flex flex-col justify-between bg-white dark:bg-zinc-900">
             <form onSubmit={handleSubmit} className="space-y-4">
-              {/* Dark Store & Delivery ETA Banner */}
-              <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-50 to-emerald-100/50 dark:from-emerald-950/40 dark:to-emerald-900/20 border border-emerald-200/80 dark:border-emerald-800/60">
-                <div className="flex items-center gap-2">
-                  <div className="h-6 w-6 rounded-full bg-[#0c831f] text-white flex items-center justify-center shrink-0">
-                    <Zap className="h-3.5 w-3.5 fill-white" />
+              {/* Dark Store & Delivery ETA Banner + Auto-fill GPS action */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-50 to-emerald-100/50 dark:from-emerald-950/40 dark:to-emerald-900/20 border border-emerald-200/80 dark:border-emerald-800/60">
+                  <div className="flex items-center gap-2">
+                    <div className="h-6 w-6 rounded-full bg-[#0c831f] text-white flex items-center justify-center shrink-0">
+                      <Zap className="h-3.5 w-3.5 fill-white" />
+                    </div>
+                    <div>
+                      <p className="text-[11px] font-bold text-emerald-900 dark:text-emerald-100">
+                        {storeInfo.storeName || "Express Store"}
+                      </p>
+                      <p className="text-[10px] text-emerald-700 dark:text-emerald-300 font-medium">
+                        Delivery in ~{storeInfo.deliveryEtaMinutes || 10} mins
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-[11px] font-bold text-emerald-900 dark:text-emerald-100">
-                      {storeInfo.storeName || "Express Store"}
-                    </p>
-                    <p className="text-[10px] text-emerald-700 dark:text-emerald-300 font-medium">
-                      Delivery in ~{storeInfo.deliveryEtaMinutes || 10} mins
-                    </p>
-                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#0c831f] text-white">
+                    Active
+                  </span>
                 </div>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#0c831f] text-white">
-                  Active
-                </span>
+
+                <button
+                  type="button"
+                  onClick={handleTriggerGPS}
+                  disabled={isAutoFilling}
+                  className="w-full flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border border-emerald-200 bg-emerald-50/60 hover:bg-emerald-100/70 text-[#0c831f] text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60"
+                >
+                  <span className="flex items-center gap-2">
+                    {isAutoFilling ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Navigation className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {isAutoFilling
+                        ? "Detecting & auto-filling address..."
+                        : "Use Current Location (Auto-fill Pincode, City & State)"}
+                    </span>
+                  </span>
+                  {autoFilledFromGps && !isAutoFilling && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-emerald-700 border border-emerald-200">
+                      <CheckCircle2 className="h-2.5 w-2.5" />
+                      Filled
+                    </span>
+                  )}
+                </button>
               </div>
 
               {/* Address Type Selector */}

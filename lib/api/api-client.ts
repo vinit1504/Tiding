@@ -324,7 +324,8 @@ class ApiClient {
       optionsOrFallback !== null &&
       typeof optionsOrFallback === "object" &&
       ("headers" in (optionsOrFallback as object) ||
-        "fallbackData" in (optionsOrFallback as object));
+        "fallbackData" in (optionsOrFallback as object) ||
+        "timeoutMs" in (optionsOrFallback as object));
 
     const options: RequestOptions<T> = isOptionsObj
       ? (optionsOrFallback as RequestOptions<T>)

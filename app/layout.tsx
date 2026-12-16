@@ -9,6 +9,7 @@ import { Footer } from "@/components/layout/footer";
 import { FloatingCartBar } from "@/components/layout/floating-cart-bar";
 import { ActiveOrderBottomBar } from "@/components/layout/active-order-bottom-bar";
 import { LocationModal } from "@/components/location/location-modal";
+import { FirstTimeAddressDialog } from "@/components/location/FirstTimeAddressDialog";
 import { CartDrawer } from "@/components/cart/cart-drawer";
 import { AuthDrawer } from "@/components/auth/auth-drawer";
 import { SITE_CONFIG } from "@/lib/constants/site-config";
@@ -97,6 +98,7 @@ gtag('js', new Date());`,
           <ActiveOrderBottomBar />
           <FloatingCartBar />
           <LocationModal />
+          <FirstTimeAddressDialog />
           <CartDrawer />
           <AuthDrawer />
         </AppProviders>

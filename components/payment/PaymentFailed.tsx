@@ -10,6 +10,7 @@ export interface PaymentFailedProps {
   paymentMethodLabel: string;
   errorMessage: string;
   onRetry: () => void;
+  retryLabel?: string;
   onChangeMethod?: () => void;
   onCancelPayment?: () => void;
   canCancel?: boolean;
@@ -21,6 +22,7 @@ export function PaymentFailed({
   paymentMethodLabel,
   errorMessage,
   onRetry,
+  retryLabel = "Retry Payment",
   onChangeMethod,
   onCancelPayment,
   canCancel = false,
@@ -61,7 +63,7 @@ export function PaymentFailed({
           className="w-full sm:w-auto h-10 px-5 rounded-xl bg-[var(--primary)] hover:bg-[var(--primary-hover)] text-white text-xs font-bold gap-2 cursor-pointer"
         >
           <RotateCcw className="h-3.5 w-3.5" />
-          <span>Retry Payment</span>
+          <span>{retryLabel}</span>
         </Button>
 
         {onChangeMethod && (

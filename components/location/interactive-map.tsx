@@ -76,17 +76,30 @@ export default function InteractiveMap({
     [onLocationSelect, currentAccuracy]
   );
 
-  // Sync with initialCoordinates
+  // Sync with initialCoordinates and trigger reverse-geocode on initial valid GPS coords too
+  const lastGeocodedCoordsRef = React.useRef<string>("");
+
   useEffect(() => {
+    if (!initialCoordinates) return;
+    const { latitude, longitude } = initialCoordinates;
     if (
-      initialCoordinates &&
-      (initialCoordinates.latitude !== coords.latitude ||
-        initialCoordinates.longitude !== coords.longitude)
+      !Number.isFinite(latitude) ||
+      !Number.isFinite(longitude) ||
+      (latitude === 0 && longitude === 0)
     ) {
-      setCoords(initialCoordinates);
-      handleReverseGeocode(initialCoordinates.latitude, initialCoordinates.longitude, locationSource);
+      return;
     }
-  }, [initialCoordinates.latitude, initialCoordinates.longitude]);
+
+    if (latitude !== coords.latitude || longitude !== coords.longitude) {
+      setCoords(initialCoordinates);
+    }
+
+    const coordKey = `${latitude.toFixed(5)},${longitude.toFixed(5)}`;
+    if (lastGeocodedCoordsRef.current !== coordKey) {
+      lastGeocodedCoordsRef.current = coordKey;
+      handleReverseGeocode(latitude, longitude, locationSource);
+    }
+  }, [initialCoordinates?.latitude, initialCoordinates?.longitude]);
 
   const handleCoordinatesChange = (newCoords: GeoCoordinates, source: LocationSource) => {
     setCoords(newCoords);
