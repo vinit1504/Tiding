@@ -25,6 +25,11 @@ import {
 } from "@/stores";
 import { loadRazorpayScript } from "@/lib/utils/razorpay";
 import { checkoutService } from "@/lib/api/checkout-service";
+import { orderService } from "@/lib/api/order-service";
+import {
+  cartService,
+  isLocalItemInBackendSummary,
+} from "@/lib/api/cart-service";
 import { couponService } from "@/lib/api/coupon-service";
 import { isUuid } from "@/lib/api/catalog-service";
 import {
@@ -91,6 +96,8 @@ function CheckoutPageContent() {
     updateQuantity,
     removeItem,
     isSyncing,
+    serverSummary,
+    refetchServerCart,
   } = useCart();
 
   const isFetchingCart = useIsFetching({ queryKey: QUERY_KEYS.CART.ALL }) > 0;
@@ -140,6 +147,16 @@ function CheckoutPageContent() {
   // Prevent concurrent or duplicate payment submissions
   const isSubmittingRef = useRef(false);
   const idempotencyKeyRef = useRef<string | null>(null);
+  const hasGatewayOutcomeRef = useRef(false);
+  const pendingPaymentRef = useRef<{
+    checkoutId: string;
+    paymentId: string;
+    paymentOrderId: string;
+    signature: string;
+    session: CheckoutWithItems;
+    paymentLabel: string;
+  } | null>(null);
+  const [hasPendingVerification, setHasPendingVerification] = useState(false);
 
   const initiateCheckoutMutation = useInitiateCheckoutMutation();
   const checkoutPaymentIntentMutation = useCheckoutPaymentIntentMutation();
@@ -250,7 +267,11 @@ function CheckoutPageContent() {
     !isMounted ||
     storeResolutionLoading ||
     (orderIdFromUrl && isUrlOrderLoading && !placedOrder) ||
-    (cartCount === 0 && !placedOrder && !urlPlacedOrder && (isSyncing || isFetchingCart))
+    (cartCount === 0 &&
+      paymentFlowState === "idle" &&
+      !placedOrder &&
+      !urlPlacedOrder &&
+      (isSyncing || isFetchingCart))
   ) {
     return <CheckoutSkeleton />;
   }
@@ -306,7 +327,7 @@ function CheckoutPageContent() {
     );
   }
 
-  if (cartCount === 0) {
+  if (cartCount === 0 && paymentFlowState === "idle") {
     return (
       <div className="container mx-auto max-w-md px-4 py-16 sm:py-24 text-center space-y-4">
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-[var(--surface-secondary)] text-[var(--text-muted)]">
@@ -360,8 +381,28 @@ function CheckoutPageContent() {
     return true;
   };
 
-  // Sync checkout session with backend (initiate + attach address + recalculate)
+  // Sync checkout session with backend (ensure server cart is populated -> initiate -> attach address)
   const syncBackendCheckoutSession = async (): Promise<CheckoutWithItems> => {
+    const serverItems = serverSummary?.active_items || [];
+    const hasUnsyncedItems =
+      cartItems.some((it) => !it.cartItemId) ||
+      serverItems.length === 0 ||
+      cartItems.some((it) => !isLocalItemInBackendSummary(it, serverItems));
+
+    if (hasUnsyncedItems) {
+      let syncedSummary = await cartService.mergeGuestCart(undefined, cartItems);
+      if (!syncedSummary?.active_items?.length) {
+        syncedSummary = await cartService.getMyCart();
+      }
+      await refetchServerCart();
+
+      if (!syncedSummary?.active_items?.length) {
+        throw new Error(
+          "Your cart could not be synced with the server. Please return to your cart and re-add your items before paying."
+        );
+      }
+    }
+
     const notesCombined = `${selectedInstruction}${
       customNotes.trim() ? ` - ${customNotes.trim()}` : ""
     }`;
@@ -553,6 +594,160 @@ function CheckoutPageContent() {
     }
   };
 
+  const applyConfirmedOrderSuccess = async (
+    finalizedOrder: any,
+    resolvedSession: CheckoutWithItems,
+    paymentLabel: string,
+    toastMessage: string = "Payment verified! Your order is confirmed."
+  ) => {
+    await lockCouponUsage(finalizedOrder.id);
+
+    const orderDetails = buildPlacedOrderFromBackend(
+      finalizedOrder,
+      finalizedOrder.id,
+      paymentLabel,
+      resolvedSession
+    );
+
+    pendingPaymentRef.current = null;
+    setHasPendingVerification(false);
+    clearCart();
+    setActiveOrder(orderDetails);
+    setPlacedOrder(orderDetails);
+    setPaymentFlowState("success");
+    idempotencyKeyRef.current = null;
+    isSubmittingRef.current = false;
+    scrollToTop();
+    router.replace(`/checkout?orderId=${finalizedOrder.id}`);
+    toast.success(toastMessage);
+  };
+
+  const recoverCompletedOrder = async (
+    checkoutId: string,
+    resolvedSession: CheckoutWithItems,
+    paymentLabel: string
+  ): Promise<boolean> => {
+    try {
+      const serverCheckout: any = await checkoutService
+        .getCheckoutById(checkoutId)
+        .catch(() => null);
+      const recoveredFromCheckout =
+        serverCheckout?.order ||
+        (serverCheckout?.status === "COMPLETED" && serverCheckout?.order_id
+          ? {
+              id: serverCheckout.order_id,
+              order_number: serverCheckout.order_number,
+              status: "CONFIRMED",
+              payment_status: serverCheckout.payment_status || "PAID",
+            }
+          : null);
+
+      const finalizedOrder =
+        recoveredFromCheckout ||
+        (await orderService.getOrder(checkoutId).catch(() => null));
+
+      if (finalizedOrder?.id) {
+        await applyConfirmedOrderSuccess(
+          finalizedOrder,
+          serverCheckout || resolvedSession,
+          paymentLabel,
+          "Payment verified! Your order is confirmed."
+        );
+        return true;
+      }
+    } catch {
+      // Recovery check is best-effort
+    }
+    return false;
+  };
+
+  const finalizeAuthorizedPayment = async (pending: {
+    checkoutId: string;
+    paymentId: string;
+    paymentOrderId: string;
+    signature: string;
+    session: CheckoutWithItems;
+    paymentLabel: string;
+  }) => {
+    const { checkoutId, paymentId, paymentOrderId, signature, session, paymentLabel } = pending;
+    isSubmittingRef.current = true;
+    setPaymentError(null);
+    setPaymentFlowState("processing");
+    setPaymentStage("verifying");
+    scrollToTop();
+
+    try {
+      const verifyRes: any = await checkoutVerifyPaymentMutation.mutateAsync({
+        checkoutId,
+        dto: {
+          paymentId,
+          paymentOrderId,
+          signature,
+          gatewayOrderId: paymentOrderId,
+          gatewayPaymentId: paymentId,
+          gatewaySignature: signature,
+        },
+      });
+
+      if (verifyRes && verifyRes.success === false) {
+        throw new Error(verifyRes.message || "Payment signature verification failed.");
+      }
+
+      const verifyData = verifyRes?.data !== undefined ? verifyRes.data : verifyRes;
+      let finalizedOrder =
+        verifyData?.order ||
+        (verifyData?.order_id
+          ? {
+              id: verifyData.order_id,
+              order_number: verifyData.order_number,
+              status: "CONFIRMED",
+              payment_status: "PAID",
+            }
+          : null);
+
+      if (!finalizedOrder?.id) {
+        setPaymentStage("completing");
+        const completeResult: any = await completeCheckoutMutation.mutateAsync({
+          checkoutId,
+          dto: {
+            paymentMethod: "RAZORPAY",
+            paymentId,
+            idempotencyKey: idempotencyKeyRef.current || undefined,
+          },
+        });
+        finalizedOrder =
+          completeResult?.order || completeResult?.data?.order || completeResult;
+      } else {
+        setPaymentStage("completing");
+      }
+
+      if (!finalizedOrder?.id) {
+        const recovered = await recoverCompletedOrder(checkoutId, session, paymentLabel);
+        if (recovered) return;
+        throw new Error(
+          "Payment was received, but order finalization did not return an order ID. Please click Verify & Confirm Order."
+        );
+      }
+
+      await applyConfirmedOrderSuccess(finalizedOrder, session, paymentLabel);
+    } catch (verifyErr: any) {
+      // Before marking failed, check whether the backend already finalized the order (e.g. client timeout)
+      const recovered = await recoverCompletedOrder(checkoutId, session, paymentLabel);
+      if (recovered) return;
+
+      isSubmittingRef.current = false;
+      pendingPaymentRef.current = pending;
+      setHasPendingVerification(true);
+      const msg =
+        verifyErr?.message ||
+        "Payment was received, but server confirmation timed out. Click Verify & Confirm Order to complete your order.";
+      setPaymentError(msg);
+      setPaymentFlowState("failed");
+      scrollToTop();
+      toast.error(msg);
+    }
+  };
+
   const handlePlaceOrder = async () => {
     // Guard against multiple simultaneous submissions
     if (isSubmittingRef.current || paymentFlowState === "processing") {
@@ -582,14 +777,38 @@ function CheckoutPageContent() {
     }
 
     isSubmittingRef.current = true;
+    hasGatewayOutcomeRef.current = false;
+    pendingPaymentRef.current = null;
+    setHasPendingVerification(false);
     setPaymentError(null);
     setPaymentStage("initiating");
     setPaymentFlowState("processing");
+    scrollToTop();
 
     try {
-      const session = await syncBackendCheckoutSession();
+      const session: any = await syncBackendCheckoutSession();
       const checkoutId = session.id;
       const paymentLabel = getPaymentOptionLabel(paymentMethod);
+
+      // If this checkout session already completed on the server (idempotent replay), confirm directly
+      if (session?.status === "COMPLETED") {
+        const existingOrder =
+          session?.order ||
+          (session?.order_id
+            ? {
+                id: session.order_id,
+                order_number: session.order_number,
+                status: "CONFIRMED",
+                payment_status: session.payment_status || "PAID",
+              }
+            : null);
+        if (existingOrder?.id) {
+          await applyConfirmedOrderSuccess(existingOrder, session, paymentLabel);
+          return;
+        }
+        const recovered = await recoverCompletedOrder(checkoutId, session, paymentLabel);
+        if (recovered) return;
+      }
 
       // 1. Cash on Delivery Flow (only if enabled)
       if (paymentMethod === "cod") {
@@ -611,23 +830,12 @@ function CheckoutPageContent() {
           );
         }
 
-        await lockCouponUsage(finalizedOrder.id);
-
-        const orderDetails = buildPlacedOrderFromBackend(
+        await applyConfirmedOrderSuccess(
           finalizedOrder,
-          finalizedOrder.id,
+          session,
           paymentLabel,
-          session
+          "Order confirmed!"
         );
-
-        clearCart();
-        setActiveOrder(orderDetails);
-        setPlacedOrder(orderDetails);
-        setPaymentFlowState("success");
-        idempotencyKeyRef.current = null;
-        isSubmittingRef.current = false;
-        router.replace(`/checkout?orderId=${finalizedOrder.id}`);
-        toast.success("Order confirmed!");
         return;
       }
 
@@ -708,95 +916,47 @@ function CheckoutPageContent() {
           escape: true,
           backdropclose: false,
           ondismiss: () => {
+            if (hasGatewayOutcomeRef.current) return;
             isSubmittingRef.current = false;
             setPaymentError("Payment was cancelled before completion.");
             setPaymentFlowState("failed");
+            scrollToTop();
           },
         },
         handler: async (response: RazorpayHandlerResponse) => {
           // NEVER mark order paid on frontend alone: always verify signature & complete on backend
-          try {
-            if (
-              !response?.razorpay_payment_id ||
-              !response?.razorpay_order_id ||
-              !response?.razorpay_signature
-            ) {
-              throw new Error(
-                "Incomplete payment confirmation received from gateway."
-              );
-            }
-
-            setPaymentStage("verifying");
-            const verifyRes = await checkoutVerifyPaymentMutation.mutateAsync({
-              checkoutId,
-              dto: {
-                paymentId: response.razorpay_payment_id,
-                paymentOrderId: response.razorpay_order_id,
-                signature: response.razorpay_signature,
-                gatewayOrderId: response.razorpay_order_id,
-                gatewayPaymentId: response.razorpay_payment_id,
-                gatewaySignature: response.razorpay_signature,
-              },
-            });
-
-            if (verifyRes && verifyRes.success === false) {
-              throw new Error(
-                verifyRes.message || "Payment signature verification failed."
-              );
-            }
-
-            setPaymentStage("completing");
-            const completeResult: any = await completeCheckoutMutation.mutateAsync({
-              checkoutId,
-              dto: {
-                paymentMethod: "RAZORPAY",
-                paymentId: response.razorpay_payment_id,
-                idempotencyKey: idempotencyKeyRef.current || undefined,
-              },
-            });
-
-            const finalizedOrder =
-              completeResult?.order ||
-              completeResult?.data?.order ||
-              completeResult;
-
-            if (!finalizedOrder?.id) {
-              throw new Error(
-                "Payment was received, but order finalization did not return an order ID. Please contact support."
-              );
-            }
-
-            await lockCouponUsage(finalizedOrder.id);
-
-            const orderDetails = buildPlacedOrderFromBackend(
-              finalizedOrder,
-              finalizedOrder.id,
-              paymentLabel,
-              session
-            );
-
-            clearCart();
-            setActiveOrder(orderDetails);
-            setPlacedOrder(orderDetails);
-            setPaymentFlowState("success");
-            idempotencyKeyRef.current = null;
+          hasGatewayOutcomeRef.current = true;
+          if (
+            !response?.razorpay_payment_id ||
+            !response?.razorpay_order_id ||
+            !response?.razorpay_signature
+          ) {
             isSubmittingRef.current = false;
-            router.replace(`/checkout?orderId=${finalizedOrder.id}`);
-            toast.success("Payment verified! Your order is confirmed.");
-          } catch (verifyErr: any) {
-            isSubmittingRef.current = false;
-            const msg =
-              verifyErr?.message ||
-              "Payment verification failed on server. Please contact support if amount was debited.";
+            const msg = "Incomplete payment confirmation received from gateway.";
             setPaymentError(msg);
             setPaymentFlowState("failed");
+            scrollToTop();
             toast.error(msg);
+            return;
           }
+
+          const pending = {
+            checkoutId,
+            paymentId: response.razorpay_payment_id,
+            paymentOrderId: response.razorpay_order_id,
+            signature: response.razorpay_signature,
+            session,
+            paymentLabel,
+          };
+          pendingPaymentRef.current = pending;
+          setHasPendingVerification(true);
+          await finalizeAuthorizedPayment(pending);
         },
       };
 
       const rzpInstance = new window.Razorpay(options);
       rzpInstance.on("payment.failed", (failResp: any) => {
+        hasGatewayOutcomeRef.current = true;
         isSubmittingRef.current = false;
         const reason =
           failResp?.error?.description ||
@@ -804,14 +964,27 @@ function CheckoutPageContent() {
           "Payment failed at gateway. Please try again.";
         setPaymentError(reason);
         setPaymentFlowState("failed");
+        scrollToTop();
       });
       rzpInstance.open();
     } catch (err: any) {
+      // If an earlier attempt already completed the checkout & emptied the cart, recover gracefully
+      if (checkoutSession?.id) {
+        const paymentLabel = getPaymentOptionLabel(paymentMethod);
+        const recovered = await recoverCompletedOrder(
+          checkoutSession.id,
+          checkoutSession,
+          paymentLabel
+        );
+        if (recovered) return;
+      }
+
       isSubmittingRef.current = false;
       const msg =
         err?.message || "Unable to process payment. Please try again.";
       setPaymentError(msg);
       setPaymentFlowState("failed");
+      scrollToTop();
       toast.error(msg);
     }
   };
@@ -1006,15 +1179,25 @@ function CheckoutPageContent() {
                   walletBalance={user?.walletBalance}
                   canCancel={
                     Boolean(checkoutSession?.id) &&
+                    !hasPendingVerification &&
                     paymentStage !== "verifying" &&
                     paymentStage !== "completing"
                   }
+                  retryLabel={
+                    hasPendingVerification ? "Verify & Confirm Order" : "Retry Payment"
+                  }
                   onRetry={() => {
                     setPaymentError(null);
-                    setPaymentFlowState("idle");
-                    handlePlaceOrder();
+                    if (pendingPaymentRef.current) {
+                      void finalizeAuthorizedPayment(pendingPaymentRef.current);
+                    } else {
+                      setPaymentFlowState("idle");
+                      void handlePlaceOrder();
+                    }
                   }}
                   onChangeMethodAfterFailure={() => {
+                    pendingPaymentRef.current = null;
+                    setHasPendingVerification(false);
                     setPaymentError(null);
                     setPaymentFlowState("idle");
                   }}

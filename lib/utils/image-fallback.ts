@@ -77,6 +77,10 @@ export function getCategoryFallbackMeta(name: string = "", slug: string = ""): C
 const KNOWN_BROKEN_IMAGE_URLS: Record<string, string> = {
   "https://res.cloudinary.com/dktxfhq00/image/upload/tiding/categories/pooja-needs.jpg":
     "https://images.unsplash.com/photo-1608686207856-001b95cf60ca?w=800&auto=format&fit=crop&q=80",
+  "https://images.unsplash.com/photo-1621939517670-e89a82b5116f?w=1200&auto=format&fit=crop&q=80":
+    "https://images.unsplash.com/photo-1566478989037-eec170784d0b?w=1200&auto=format&fit=crop&q=80",
+  "https://images.unsplash.com/photo-1621939517670-e89a82b5116f?w=800&auto=format&fit=crop&q=80":
+    "https://images.unsplash.com/photo-1566478989037-eec170784d0b?w=800&auto=format&fit=crop&q=80",
 };
 
 /**
@@ -93,6 +97,10 @@ export function sanitizeImageUrl(url?: string | null, fallbackUrl?: string | nul
 
   if (trimmed.includes("tiding/categories/pooja-needs.jpg")) {
     return "https://images.unsplash.com/photo-1608686207856-001b95cf60ca?w=800&auto=format&fit=crop&q=80";
+  }
+
+  if (trimmed.includes("photo-1621939517670-e89a82b5116f")) {
+    return "https://images.unsplash.com/photo-1566478989037-eec170784d0b?w=1200&auto=format&fit=crop&q=80";
   }
 
   return trimmed;

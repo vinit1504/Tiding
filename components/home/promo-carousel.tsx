@@ -11,6 +11,7 @@ import { useBannersQuery } from "@/queries";
 import { STATIC_PROMO_BANNERS } from "@/lib/constants/banners";
 import { CmsBanner } from "@/types/cms-banner";
 import { Skeleton } from "@/components/ui/skeleton";
+import { sanitizeImageUrl } from "@/lib/utils/image-fallback";
 
 /**
  * Smart helper to match banner text to known store category slugs
@@ -261,10 +262,11 @@ export function PromoCarousel({
                   className={`w-full shrink-0 grid ${gridColsClass} gap-3.5 sm:gap-4 lg:gap-5`}
                 >
                   {pageBanners.map((banner, bannerIdx) => {
-                    const displayImage =
+                    const rawDisplayImage =
                       isMobile && banner.mobile_image_url
                         ? banner.mobile_image_url
                         : banner.image_url;
+                    const displayImage = sanitizeImageUrl(rawDisplayImage);
 
                     const isLocalImage =
                       Boolean(displayImage && (displayImage.includes("localhost") || displayImage.includes("127.0.0.1")));

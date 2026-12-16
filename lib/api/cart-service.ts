@@ -9,6 +9,7 @@ import {
   UpdateCartItemQuantityPayload,
   EstimateShippingPayload,
   MergeGuestCartPayload,
+  MergeGuestCartItemPayload,
   ApplyCouponPayload,
   CheckoutValidationResult,
   BillBreakdown,
@@ -28,6 +29,40 @@ export function getOrCreateGuestSessionId(): string {
   } catch {
     return `guest_fallback_${Date.now()}`;
   }
+}
+
+export function readStoredLocalCart(): CartItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem("tiding_cart");
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function isLocalItemInBackendSummary(
+  localItem: CartItem,
+  backendItems: BackendCartItem[]
+): boolean {
+  if (!Array.isArray(backendItems) || backendItems.length === 0) return false;
+  return backendItems.some((b) => {
+    if (localItem.cartItemId && b.id && localItem.cartItemId === b.id) return true;
+    const localVariant = localItem.variantId || localItem.id;
+    if (localVariant && b.variant_id && localVariant === b.variant_id) return true;
+    if (localVariant && b.id && localVariant === b.id) return true;
+    if (
+      !localItem.variantId &&
+      localItem.productId &&
+      b.product_id &&
+      localItem.productId === b.product_id
+    ) {
+      return true;
+    }
+    return false;
+  });
 }
 
 export function normalizeBackendCartItem(item: BackendCartItem): CartItem {
@@ -122,6 +157,8 @@ export function parseCartSummaryToBreakdown(
 }
 
 export class CartService {
+  private inFlightSyncPromise: Promise<CartSummaryResponse> | null = null;
+
   /**
    * 1. GET /api/v1/cart/my
    * Fetch or auto-create customer active cart with financial breakdown and free shipping threshold progress.
@@ -220,14 +257,135 @@ export class CartService {
 
   /**
    * 10. POST /api/v1/cart/merge
-   * Merges anonymous guest session cart into user account upon sign-in.
+   * Merges anonymous guest session cart and local guest items into user account upon sign-in.
+   * Falls back to POST /api/v1/cart/sync or item-by-item POST /api/v1/cart/items if any
+   * local items are still missing from the backend active cart.
    */
-  async mergeGuestCart(guestSessionId?: string): Promise<CartSummaryResponse> {
-    const sessionId = guestSessionId || getOrCreateGuestSessionId();
-    return apiClient.post<CartSummaryResponse, MergeGuestCartPayload>(
-      API_ENDPOINTS.CART.MERGE,
-      { guestSessionId: sessionId }
-    );
+  async mergeGuestCart(
+    guestSessionId?: string,
+    localItemsArg?: CartItem[]
+  ): Promise<CartSummaryResponse> {
+    if (this.inFlightSyncPromise) {
+      return this.inFlightSyncPromise;
+    }
+
+    const syncTask = (async () => {
+      const sessionId = guestSessionId || getOrCreateGuestSessionId();
+      const localItems =
+        Array.isArray(localItemsArg) && localItemsArg.length > 0
+          ? localItemsArg
+          : readStoredLocalCart();
+
+      const itemsPayload: MergeGuestCartItemPayload[] = localItems
+        .filter((it) => Number(it.quantity || 0) > 0 && Boolean(it.variantId || it.id))
+        .map((it) => ({
+          variantId: String(it.variantId || it.id),
+          productId: it.productId ? String(it.productId) : undefined,
+          quantity: Number(it.quantity || 1),
+          ...(it.customAttributes ? { customAttributes: it.customAttributes } : {}),
+        }));
+
+      let summary: CartSummaryResponse | null = null;
+      let mergeError: unknown = null;
+
+      try {
+        summary = await apiClient.post<CartSummaryResponse, MergeGuestCartPayload>(
+          API_ENDPOINTS.CART.MERGE,
+          {
+            guestSessionId: sessionId,
+            ...(itemsPayload.length > 0 ? { items: itemsPayload } : {}),
+          }
+        );
+      } catch (err) {
+        mergeError = err;
+      }
+
+      if (!summary || !Array.isArray(summary.active_items)) {
+        try {
+          summary = await this.getMyCart();
+        } catch (getErr) {
+          if (mergeError) throw mergeError;
+          throw getErr;
+        }
+      }
+
+      // Check whether every local guest item is now present in backend active_items
+      const missingItems = localItems.filter(
+        (it) =>
+          Number(it.quantity || 0) > 0 &&
+          Boolean(it.variantId || it.id) &&
+          !isLocalItemInBackendSummary(it, summary?.active_items || [])
+      );
+
+      if (missingItems.length > 0) {
+        // Attempt bulk /cart/sync first if backend supports it
+        try {
+          const syncPayload = missingItems.map((it) => ({
+            variantId: String(it.variantId || it.id),
+            productId: it.productId ? String(it.productId) : undefined,
+            quantity: Number(it.quantity || 1),
+            ...(it.customAttributes ? { customAttributes: it.customAttributes } : {}),
+          }));
+          const synced = await apiClient.post<
+            CartSummaryResponse,
+            { items: MergeGuestCartItemPayload[] }
+          >(API_ENDPOINTS.CART.SYNC, { items: syncPayload });
+          if (synced && Array.isArray(synced.active_items)) {
+            summary = synced;
+          }
+        } catch {
+          // Fallback to item-by-item POST /cart/items when /cart/sync isn't supported
+        }
+
+        const stillMissing = localItems.filter(
+          (it) =>
+            Number(it.quantity || 0) > 0 &&
+            Boolean(it.variantId || it.id) &&
+            !isLocalItemInBackendSummary(it, summary?.active_items || [])
+        );
+
+        let lastItemErr: unknown = null;
+        for (const item of stillMissing) {
+          const variantId = String(item.variantId || item.id);
+          try {
+            const addedSummary = await this.addItem({
+              variantId,
+              quantity: Number(item.quantity || 1),
+              customAttributes: item.customAttributes,
+            });
+            if (addedSummary && Array.isArray(addedSummary.active_items)) {
+              summary = addedSummary;
+            }
+          } catch (itemErr) {
+            lastItemErr = itemErr;
+          }
+        }
+
+        if (stillMissing.length > 0) {
+          try {
+            summary = await this.getMyCart();
+          } catch {
+            if (lastItemErr) throw lastItemErr;
+          }
+          if ((!summary?.active_items || summary.active_items.length === 0) && lastItemErr) {
+            throw lastItemErr;
+          }
+        }
+      }
+
+      if (!summary) {
+        throw mergeError || new Error("Unable to synchronize cart with server.");
+      }
+
+      return summary;
+    })();
+
+    this.inFlightSyncPromise = syncTask;
+    try {
+      return await syncTask;
+    } finally {
+      this.inFlightSyncPromise = null;
+    }
   }
 
   /**

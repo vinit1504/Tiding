@@ -97,8 +97,16 @@ export interface EstimateShippingPayload {
   deliveryPincode: string;
 }
 
+export interface MergeGuestCartItemPayload {
+  variantId: string;
+  productId?: string;
+  quantity: number;
+  customAttributes?: CartItemCustomAttributes;
+}
+
 export interface MergeGuestCartPayload {
   guestSessionId: string;
+  items?: MergeGuestCartItemPayload[];
 }
 
 export interface ApplyCouponPayload {

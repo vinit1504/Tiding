@@ -52,9 +52,9 @@ export const STATIC_PROMO_BANNERS: CmsBanner[] = [
     subtitle: "Chilled beverages, artisanal chips, biscuits & gourmet cookies",
     badge_text: "SUPER SAVER",
     image_url:
-      "https://images.unsplash.com/photo-1621939517670-e89a82b5116f?w=1200&auto=format&fit=crop&q=80",
+      "https://images.unsplash.com/photo-1566478989037-eec170784d0b?w=1200&auto=format&fit=crop&q=80",
     mobile_image_url:
-      "https://images.unsplash.com/photo-1621939517670-e89a82b5116f?w=800&auto=format&fit=crop&q=80",
+      "https://images.unsplash.com/photo-1566478989037-eec170784d0b?w=800&auto=format&fit=crop&q=80",
     button_text: "Grab Deals",
     link_url: "/category/snacks-munchies",
     category_slug: "snacks-munchies",

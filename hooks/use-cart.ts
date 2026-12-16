@@ -87,7 +87,7 @@ export function useCart() {
   const queryClient = useQueryClient();
 
   const refetchServerCart = useCallback(() => {
-    return queryClient.refetchQueries({ queryKey: QUERY_KEYS.CART.DETAIL() });
+    return queryClient.refetchQueries({ queryKey: QUERY_KEYS.CART.ALL });
   }, [queryClient]);
 
   // Mutations
@@ -693,13 +693,23 @@ export function useCart() {
     const sessionId = getOrCreateGuestSessionId();
     if (isAuthenticated) {
       try {
-        await mergeMutation.mutateAsync(sessionId);
-        toast.success("Guest items synchronized with your account!");
+        const merged = await mergeMutation.mutateAsync({
+          guestSessionId: sessionId,
+          localItems: cartItems,
+        });
+        await refetchServerCart();
+        if (merged?.active_items?.length) {
+          toast.success("Guest items synchronized with your account!");
+        }
+        return merged;
       } catch (err: any) {
         console.warn("Guest cart merge warning:", err);
+        toast.warning("Could not synchronize guest items with your account cart.");
+        throw err;
       }
     }
-  }, [isAuthenticated, mergeMutation]);
+    return null;
+  }, [isAuthenticated, cartItems, mergeMutation, refetchServerCart]);
 
   /**
    * Apply Coupon to Cart (Step 1: Validate Coupon in Cart - Preview Discount)

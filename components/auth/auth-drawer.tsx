@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useAtom, useSetAtom } from "jotai";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Mail,
   CheckCircle,
@@ -28,13 +29,22 @@ import {
 import { Button } from "@/components/ui/button";
 import {
   isAuthDrawerOpenAtom,
+  isFirstTimeAddressOpenAtom,
   userProfileAtom,
   authSessionAtom,
+  persistentCartAtom,
+  serverCartSummaryAtom,
 } from "@/stores";
+import { QUERY_KEYS } from "@/queries/query-keys";
 import { SITE_CONFIG } from "@/lib/constants/site-config";
 import { getUserFirstName } from "@/lib/utils";
 import { authService } from "@/services/auth-service";
-import { cartService } from "@/lib/api/cart-service";
+import {
+  cartService,
+  normalizeBackendCartItem,
+  readStoredLocalCart,
+} from "@/lib/api/cart-service";
+import { addressService } from "@/lib/api/address-service";
 import { syncGuestWishlistOnLogin } from "@/lib/wishlist/sync-wishlist";
 
 const EMPTY_OTP = ["", "", "", "", "", ""];
@@ -143,9 +153,13 @@ function DeliveryIllustration() {
 
 export function AuthDrawer() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [isOpen, setIsOpen] = useAtom(isAuthDrawerOpenAtom);
   const [user, setUser] = useAtom(userProfileAtom);
   const setSession = useSetAtom(authSessionAtom);
+  const [cartItems, setCartItems] = useAtom(persistentCartAtom);
+  const setServerSummary = useSetAtom(serverCartSummaryAtom);
+  const setIsFirstTimeAddressOpen = useSetAtom(isFirstTimeAddressOpenAtom);
 
   const [step, setStep] = useState<"input" | "otp">("input");
   const [email, setEmail] = useState("");
@@ -260,13 +274,54 @@ export function AuthDrawer() {
         isAuthenticated: true,
       });
 
-      cartService.mergeGuestCart().catch((err) => {
+      const localCartSnapshot =
+        cartItems.length > 0 ? cartItems : readStoredLocalCart();
+
+      // Await guest cart merge/sync BEFORE redirecting to checkout or cart
+      try {
+        const mergedSummary = await cartService.mergeGuestCart(
+          undefined,
+          localCartSnapshot
+        );
+        if (mergedSummary) {
+          setServerSummary(mergedSummary);
+          if (Array.isArray(mergedSummary.active_items)) {
+            setCartItems(
+              mergedSummary.active_items.map(normalizeBackendCartItem)
+            );
+          }
+          queryClient.setQueryData(
+            QUERY_KEYS.CART.DETAIL(newUser?.id),
+            mergedSummary
+          );
+        }
+        await queryClient.invalidateQueries({ queryKey: QUERY_KEYS.CART.ALL });
+      } catch (err) {
         console.warn("Guest cart merge warning:", err);
-      });
+        if (localCartSnapshot.length > 0) {
+          toast.warning(
+            "Signed in, but could not sync all guest cart items. Please review your cart."
+          );
+        }
+      }
 
       syncGuestWishlistOnLogin().catch((err) => {
         console.warn("Guest wishlist sync warning:", err);
       });
+
+      // Check if this user has any saved delivery address; if none, prompt first-time address setup
+      try {
+        const userAddresses = await addressService.listAddresses();
+        queryClient.setQueryData(
+          QUERY_KEYS.USER.ADDRESSES(newUser?.id),
+          userAddresses
+        );
+        if (!userAddresses || userAddresses.length === 0) {
+          setIsFirstTimeAddressOpen(true);
+        }
+      } catch {
+        // Non-blocking
+      }
 
       setIsOpen(false);
       setStep("input");

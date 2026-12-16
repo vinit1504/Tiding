@@ -49,7 +49,7 @@ import { locationService } from "@/lib/api/location-service";
 import { useDebounce } from "@/hooks/use-debounce";
 import { useStoreContext } from "@/hooks/use-store-context";
 import { toast } from "sonner";
-import { AddressModal } from "../account";
+import { AddAddressDialog } from "@/components/checkout/add-address-dialog";
 
 interface SearchedPincodeState {
   pincode: string;
@@ -1054,6 +1054,18 @@ export function LocationModal() {
                     </button>
                   );
                 })}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsOpen(false);
+                    setIsAddressModalOpen(true);
+                  }}
+                  className="w-full flex items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-[var(--border)] bg-neutral-50/50 hover:border-[#0c831f] hover:bg-emerald-50/40 py-3.5 text-xs font-bold text-[#0c831f] transition-all cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Add New Delivery Address</span>
+                </button>
               </div>
             )}
           </div>
@@ -1105,16 +1117,22 @@ export function LocationModal() {
       </Dialog>
 
       {isAddressModalOpen && (
-        <AddressModal
-          isOpen={isAddressModalOpen}
-          onClose={() => setIsAddressModalOpen(false)}
-          onSave={async () => {
+        <AddAddressDialog
+          open={isAddressModalOpen}
+          onOpenChange={setIsAddressModalOpen}
+          initialCoordinates={
+            currentLocation.coordinates?.latitude &&
+            currentLocation.coordinates?.longitude &&
+            (currentLocation.coordinates.latitude !== 0 ||
+              currentLocation.coordinates.longitude !== 0)
+              ? currentLocation.coordinates
+              : null
+          }
+          onAddressSaved={() => {
             setIsAddressModalOpen(false);
             setIsOpen(false);
             queryClient.invalidateQueries({ queryKey: QUERY_KEYS.USER.ADDRESSES() });
-            toast.success("Doorstep details saved successfully!");
           }}
-          detectedLocation={currentLocation}
         />
       )}
     </>
